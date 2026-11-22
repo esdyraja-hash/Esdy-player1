@@ -1,5 +1,6 @@
 package com.esdy.hqmediaplayer
 
+import android.view.View
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
