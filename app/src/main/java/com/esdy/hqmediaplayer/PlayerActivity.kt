@@ -52,6 +52,7 @@ class PlayerActivity : AppCompatActivity() {
   private var subA: List<Subs.Cue> = emptyList(); private var subB: List<Subs.Cue> = emptyList(); private var learn = false; private var tapTr = true; private var autoTr = false; private var subOff = 0L
   private var trFrom = 0; private var trTo = 1; private var translator: com.google.mlkit.nl.translate.Translator? = null; private var trReady = false; private val trCache = HashMap<String, String>(); private var curA = ""; private var prevSpu = -2
   private lateinit var subBox: LinearLayout; private lateinit var subL1: TextView; private lateinit var subL2: TextView
+  private var voutSeen = false; private var attached = true; private var vfixAsked = false
   private var eq: MediaPlayer.Equalizer? = null; private var eqOn = false; private var eqPreset = -1
   private val scales = arrayOf(MediaPlayer.ScaleType.SURFACE_BEST_FIT, MediaPlayer.ScaleType.SURFACE_FIT_SCREEN, MediaPlayer.ScaleType.SURFACE_FILL, MediaPlayer.ScaleType.SURFACE_16_9, MediaPlayer.ScaleType.SURFACE_4_3, MediaPlayer.ScaleType.SURFACE_ORIGINAL)
   private val scaleNames = listOf("Best fit", "Crop", "Stretch", "16:9", "4:3", "Original")
@@ -76,7 +77,7 @@ class PlayerActivity : AppCompatActivity() {
     names = intent.getStringArrayListExtra("names") ?: uris.map { dname(it) }
     idx = intent.getIntExtra("index", 0); if (uris.isEmpty()) { finish(); return }
     lib = try { LibVLC(this, vlcArgs()) } catch (e: Exception) { LibVLC(this, arrayListOf("--no-drop-late-frames", "--no-skip-frames")) }; mp = MediaPlayer(lib); mp.attachViews(vlc, null, true, false)
-    mp.setEventListener { e -> if (e.type == MediaPlayer.Event.EndReached) runOnUiThread { onEnd() } }
+    mp.setEventListener { e -> when (e.type) { MediaPlayer.Event.EndReached -> runOnUiThread { onEnd() }; MediaPlayer.Event.Vout -> if (e.voutCount > 0) voutSeen = true } }
     fun b(id: Int, f: () -> Unit) = findViewById<View>(id).setOnClickListener { f(); wake() }
     b(R.id.bBack) { finish() }; b(R.id.bPlay) { if (mp.isPlaying) mp.pause() else mp.play() }
     b(R.id.bPrev) { if (mp.time > 5000 || idx == 0) mp.time = 0 else load(idx - 1) }; b(R.id.bNext) { if (idx < uris.size - 1) load(idx + 1) }
@@ -169,14 +170,18 @@ class PlayerActivity : AppCompatActivity() {
 
   // ---------- loading / decoding
   private fun load(i: Int) {
-    idx = i; prefs.edit().putString("last", uris[i]).apply(); Recent.add(this, uris[i], names.getOrElse(i) { "" }); val u = Uri.parse(uris[i]); findViewById<TextView>(R.id.title).text = names.getOrElse(i) { "" }
+    idx = i; voutSeen = false; prefs.edit().putString("last", uris[i]).apply(); Recent.add(this, uris[i], names.getOrElse(i) { "" }); val u = Uri.parse(uris[i]); findViewById<TextView>(R.id.title).text = names.getOrElse(i) { "" }
     try { pfd?.close() } catch (_: Exception) {}; pfd = null
     val m = if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u)
     when (hw) { 0 -> m.setHWDecoderEnabled(true, false); 1 -> m.setHWDecoderEnabled(true, true); else -> m.setHWDecoderEnabled(false, false) }
     ENC_V[prefs.getInt("sub_enc_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":subsdec-encoding=$it") }; LANG_V[prefs.getInt("sub_lang_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":sub-language=$it") }; if (u.scheme == "http" || u.scheme == "https") m.addOption(":network-caching=1500"); mp.media = m; m.release(); mp.rate = speed; mp.volume = if (muted) 0 else boost; mp.play(); abA = -1; abB = -1; h.postDelayed({ mp.spuDelay = prefs.getInt("sub_sync", 0) * 1000L }, 1500)
     val p = prefs.getLong("pos:" + uris[i], 0); if (p > 5000 && prefs.getBoolean("resume", true)) h.postDelayed({ mp.time = p; hud("Resumed ${fmt(p)}") }, 900)
-    applyEq()
+    applyEq(); h.postDelayed({ checkVideo(i) }, 4500)
   }
+  private fun checkVideo(i: Int) { if (i != idx || voutSeen || vfixAsked || hw == 2 || !attached || !mp.isPlaying || (mp.videoTracks?.size ?: 0) == 0) return
+    vfixAsked = true
+    AlertDialog.Builder(this).setTitle("No picture?").setMessage("The sound is playing but no video appears. Try the software decoder?").setPositiveButton("Switch") { _, _ ->
+      hw = 2; bDec.text = "SW"; prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); load(idx) }.setNegativeButton("Keep", null).show() }
   private fun decoderDlg() { AlertDialog.Builder(this).setTitle("Select decoder").setSingleChoiceItems(arrayOf("HW decoder", "HW+ decoder", "SW decoder"), hw) { d, w ->
     hw = w; bDec.text = arrayOf("HW", "HW+", "SW")[w]; val t = mp.time; prefs.edit().putLong("pos:" + uris[idx], t).apply(); load(idx); d.dismiss() }.show() }
   private fun onEnd() { if (mp.length <= 0L) { hud("Stream ended or lost"); return }; prefs.edit().remove("pos:" + uris[idx]).apply()
@@ -285,8 +290,9 @@ class PlayerActivity : AppCompatActivity() {
       val bmp = r.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST); r.release()
       @Suppress("DEPRECATION") MediaStore.Images.Media.insertImage(contentResolver, bmp, "ESDY_${System.currentTimeMillis()}", null); runOnUiThread { hud("Screenshot saved") } } catch (_: Throwable) { runOnUiThread { hud("Screenshot failed") } } }.start() }
   private fun pip() { if (Build.VERSION.SDK_INT >= 26) try { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) } catch (_: Exception) {} else hud("PiP needs Android 8+") }
-  override fun onUserLeaveHint() { if (mp.isPlaying) pip() }
+  override fun onUserLeaveHint() { if (mp.isPlaying && prefs.getBoolean("auto_pip", true)) pip() }
   override fun onBackPressed() { if (panelHost.visibility == View.VISIBLE) panelHost.visibility = View.GONE else super.onBackPressed() }
-  override fun onStop() { super.onStop(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); val inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode; if (!bg && !inPip) mp.pause() }
-  override fun onDestroy() { super.onDestroy(); translator?.close(); discoverers.forEach { try { it.stop(); it.release() } catch (_: Throwable) {} }; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); mp.detachViews(); mp.release(); lib.release() }
+  override fun onStop() { super.onStop(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); val inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode; if (!bg && !inPip) mp.pause(); if (!inPip && attached) { try { mp.detachViews() } catch (_: Throwable) {}; attached = false } }
+  override fun onStart() { super.onStart(); if (!attached && ::mp.isInitialized) { mp.attachViews(vlc, null, true, false); attached = true; voutSeen = false; h.postDelayed({ checkVideo(idx) }, 4500) } }
+  override fun onDestroy() { super.onDestroy(); translator?.close(); discoverers.forEach { try { it.stop(); it.release() } catch (_: Throwable) {} }; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); if (attached) { try { mp.detachViews() } catch (_: Throwable) {} }; mp.release(); lib.release() }
 }

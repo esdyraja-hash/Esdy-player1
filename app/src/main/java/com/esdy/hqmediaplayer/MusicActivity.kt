@@ -1,10 +1,10 @@
 package com.esdy.hqmediaplayer
 
-import android.view.View
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.view.View
 import android.os.*
 import android.util.Size
 import android.widget.*
@@ -41,7 +41,7 @@ class MusicActivity : AppCompatActivity() {
     val s = svc()
     if (s == null || !s.hasMedia) { if (SystemClock.uptimeMillis() - born > 3000) { finish(); return } }
     else {
-      t(R.id.mTitle).text = s.title; t(R.id.mArtist).text = s.artist; if (skinBase < 0) skinBase = kotlin.math.abs(s.uris.firstOrNull().hashCode()) % 8; deck.artist = s.artist; deck.title = s.title; deck.skin = (s.idx + skinBase) % 8; deck.spinning = s.playing; syncLyrics(s)
+      t(R.id.mTitle).text = s.title; t(R.id.mArtist).text = s.artist; if (skinBase < 0) skinBase = kotlin.math.abs(s.uris.firstOrNull().hashCode()) % 16; deck.artist = s.artist; deck.title = s.title; deck.skin = prefs.getInt("cskin", -1).let { c -> if (c < 0) (s.idx + skinBase) % 16 else c }; deck.finish = prefs.getInt("cfinish", 0); deck.spinning = s.playing; syncLyrics(s)
       if (s.length > 0) { deck.progress = s.time.toFloat() / s.length; seek.progress = (s.time * 1000 / s.length).toInt(); t(R.id.mCur).text = fmt(s.time); t(R.id.mDur).text = fmt(s.length) }
       im(R.id.mPlay).setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play); val on = 0xFFFF6B5A.toInt()
       im(R.id.mShuf).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
@@ -57,11 +57,14 @@ class MusicActivity : AppCompatActivity() {
   private fun spdDlg() { val s = svc() ?: return; val v = floatArrayOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)
     AlertDialog.Builder(this).setTitle("Speed").setItems(v.map { "${it}x" }.toTypedArray()) { _, i -> s.rate = v[i] }.show() }
   private fun moreDlg() { val s = svc() ?: return
-    AlertDialog.Builder(this).setItems(arrayOf("Skin: " + (if (deck.mode == 0) "Vinyl → Cassette" else "Cassette → Vinyl"), "Add to playlist", "Sleep timer", "Stop playback")) { _, i ->
+    AlertDialog.Builder(this).setItems(arrayOf("Style: " + (if (deck.mode == 0) "Vinyl, switch to Cassette" else "Cassette, switch to Vinyl"), "Cassette skin…", "Cassette finish…", "Add to playlist", "Sleep timer", "Stop playback")) { _, i ->
       when (i) { 0 -> { deck.mode = 1 - deck.mode; prefs.edit().putInt("skin", deck.mode).apply() }
-        1 -> addToPl(s)
-        2 -> AlertDialog.Builder(this).setTitle("Sleep timer").setItems(arrayOf("Off", "15 min", "30 min", "60 min")) { _, w -> s.sleep(intArrayOf(0, 15, 30, 60)[w]) }.show()
-        3 -> { s.stopAll(); finish() } } }.show() }
+        1 -> { val n = listOf("Auto (new skin every song)") + DeckView.NAMES
+          AlertDialog.Builder(this).setTitle("Cassette skin").setSingleChoiceItems(n.toTypedArray(), prefs.getInt("cskin", -1) + 1) { d, w -> prefs.edit().putInt("cskin", w - 1).putInt("skin", 1).apply(); deck.mode = 1; d.dismiss() }.show() }
+        2 -> AlertDialog.Builder(this).setTitle("Cassette finish").setSingleChoiceItems(arrayOf("Solid", "Glossy", "Metallic"), prefs.getInt("cfinish", 0)) { d, w -> prefs.edit().putInt("cfinish", w).apply(); d.dismiss() }.show()
+        3 -> addToPl(s)
+        4 -> AlertDialog.Builder(this).setTitle("Sleep timer").setItems(arrayOf("Off", "15 min", "30 min", "60 min")) { _, w -> s.sleep(intArrayOf(0, 15, 30, 60)[w]) }.show()
+        5 -> { s.stopAll(); finish() } } }.show() }
   private fun syncLyrics(s: MusicService) {
     if (s.uri != lrcFor) { lrcFor = s.uri; lrc = Lrc.parse(prefs.getString("lrc:" + s.uri, "") ?: "") }
     val i = Lrc.current(lrc, s.time); t(R.id.mLine).text = if (lrc.isEmpty()) "" else if (i >= 0) lrc[i].text else "♪" }

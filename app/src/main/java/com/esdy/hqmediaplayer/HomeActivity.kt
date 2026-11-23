@@ -53,7 +53,7 @@ class HomeActivity : AppCompatActivity() {
     chip("🌐", "Network") { val et = EditText(this); et.hint = "https://…/video.mkv"
       AlertDialog.Builder(this).setTitle("Play network stream").setView(et).setPositiveButton("Play") { _, _ -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(et.text.toString().trim()))) }.show() }
     chip("⏯", "Resume") { fab.performClick() }; chip("🕘", "Recent") { recentDlg() }; chip("🖧", "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip("📺", "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip("⬇", "Download") { downloadDlg() }
-    gate { start() }
+    gate { start() }; maybeWelcome()
   }
   private fun gate(f: () -> Unit) { val pin = prefs.getString("pin", null); if (pin == null || unlocked) { f(); return }
     val et = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD; hint = "PIN" }
@@ -78,6 +78,8 @@ class HomeActivity : AppCompatActivity() {
         try { val r = DownloadManager.Request(Uri.parse(url)).setTitle(name).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_MOVIES, "ESDY/$name")
           (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(r); Toast.makeText(this, "Download started. See the notification.", Toast.LENGTH_LONG).show() } catch (e: Exception) { Toast.makeText(this, "Cannot download this link", Toast.LENGTH_LONG).show() } }
       .setNegativeButton("Cancel", null).show() }
+  private fun maybeWelcome() { if (prefs.getBoolean("welcome", false)) return; prefs.edit().putBoolean("welcome", true).apply()
+    AlertDialog.Builder(this).setTitle("Welcome to ESDY HQ Player").setMessage(T.TIPS).setPositiveButton("Got it", null).show() }
   private fun recentDlg() { val r = Recent.list(this); if (r.isEmpty()) { Toast.makeText(this, "Nothing played yet", Toast.LENGTH_SHORT).show(); return }
     AlertDialog.Builder(this).setTitle("Recently played").setItems(r.map { it.second }.toTypedArray()) { _, i -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(r[i].first))) }.show() }
   private fun playlistsDlg() { val n = Playlists.names(this)

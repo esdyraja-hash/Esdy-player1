@@ -5,13 +5,14 @@ import android.graphics.*
 import android.view.View
 
 class DeckView(c: Context) : View(c) {
-  var mode = 0; var art: Bitmap? = null; var spinning = false; var artist = ""; var title = ""; var skin = 0; var progress = 0f
+  companion object { val NAMES = listOf("Classic black", "Ocean blue", "Gold rush", "Forest", "Ruby", "Violet", "Ivory", "Teal", "Sunset", "Rose", "Chrome", "Vintage cream", "Midnight gold", "Neon", "Rose gold", "Mint") }
+  var mode = 0; var finish = 0; var art: Bitmap? = null; var spinning = false; var artist = ""; var title = ""; var skin = 0; var progress = 0f
   private var angle = 0f; private var angL = 0f; private var angR = 0f; private var arm = -14f; private val p = Paint(Paint.ANTI_ALIAS_FLAG)
   // 8 cassette skins: shell, label, stripe, label text
-  private val SH = intArrayOf(0xFF1F2126.toInt(), 0xFF1B2A4A.toInt(), 0xFF3B2F1B.toInt(), 0xFF16301F.toInt(), 0xFF4A1414.toInt(), 0xFF2B1B45.toInt(), 0xFFE6E8EC.toInt(), 0xFF10373A.toInt())
-  private val LB = intArrayOf(0xFFD9D4C4.toInt(), 0xFFEAF0FA.toInt(), 0xFFF2E3B0.toInt(), 0xFFE3F0DE.toInt(), 0xFFF6E0DC.toInt(), 0xFFEBE3F7.toInt(), 0xFF2B2F38.toInt(), 0xFFDDF3F2.toInt())
-  private val ST = intArrayOf(0xFFE0402B.toInt(), 0xFF2F80ED.toInt(), 0xFFC8922A.toInt(), 0xFF2E9E57.toInt(), 0xFFFF5A47.toInt(), 0xFF8E5CF0.toInt(), 0xFFFFC107.toInt(), 0xFF1FB5AD.toInt())
-  private val TX = intArrayOf(0xFF23262B.toInt(), 0xFF14213D.toInt(), 0xFF3A2C0A.toInt(), 0xFF12301C.toInt(), 0xFF4A1414.toInt(), 0xFF2B1B45.toInt(), 0xFFF5F5F5.toInt(), 0xFF0E2E30.toInt())
+  private val SH = intArrayOf(0xFF1F2126.toInt(), 0xFF1B2A4A.toInt(), 0xFF3B2F1B.toInt(), 0xFF16301F.toInt(), 0xFF4A1414.toInt(), 0xFF2B1B45.toInt(), 0xFFE6E8EC.toInt(), 0xFF10373A.toInt()) + intArrayOf(0xFF4A2410.toInt(), 0xFF4A1A2E.toInt(), 0xFFB9BEC7.toInt(), 0xFFE8DDBF.toInt(), 0xFF0E0F14.toInt(), 0xFF101418.toInt(), 0xFF5A3A3A.toInt(), 0xFF1E3B33.toInt())
+  private val LB = intArrayOf(0xFFD9D4C4.toInt(), 0xFFEAF0FA.toInt(), 0xFFF2E3B0.toInt(), 0xFFE3F0DE.toInt(), 0xFFF6E0DC.toInt(), 0xFFEBE3F7.toInt(), 0xFF2B2F38.toInt(), 0xFFDDF3F2.toInt()) + intArrayOf(0xFFFFE3C8.toInt(), 0xFFFBE3EE.toInt(), 0xFFF2F4F7.toInt(), 0xFFFFF6DC.toInt(), 0xFF1B1D26.toInt(), 0xFF0B1F14.toInt(), 0xFFF7E1D7.toInt(), 0xFFE6F8F1.toInt())
+  private val ST = intArrayOf(0xFFE0402B.toInt(), 0xFF2F80ED.toInt(), 0xFFC8922A.toInt(), 0xFF2E9E57.toInt(), 0xFFFF5A47.toInt(), 0xFF8E5CF0.toInt(), 0xFFFFC107.toInt(), 0xFF1FB5AD.toInt()) + intArrayOf(0xFFF28C28.toInt(), 0xFFE0449B.toInt(), 0xFF5B6575.toInt(), 0xFFB5651D.toInt(), 0xFFD4A017.toInt(), 0xFF2BFF88.toInt(), 0xFFB76E79.toInt(), 0xFF3DDC97.toInt())
+  private val TX = intArrayOf(0xFF23262B.toInt(), 0xFF14213D.toInt(), 0xFF3A2C0A.toInt(), 0xFF12301C.toInt(), 0xFF4A1414.toInt(), 0xFF2B1B45.toInt(), 0xFFF5F5F5.toInt(), 0xFF0E2E30.toInt()) + intArrayOf(0xFF4A2410.toInt(), 0xFF4A1A2E.toInt(), 0xFF222831.toInt(), 0xFF4A3216.toInt(), 0xFFF0D98A.toInt(), 0xFF9CFFC8.toInt(), 0xFF4A2A2F.toInt(), 0xFF14352B.toInt())
   private fun rl() = 0.07f + 0.055f * (1 - progress.coerceIn(0f, 1f))   // left roll shrinks as the song plays
   private fun rr() = 0.07f + 0.055f * progress.coerceIn(0f, 1f)         // right roll grows
   private val loop = object : Runnable { override fun run() { if (spinning) { angle = (angle + 1.3f) % 360f
@@ -32,12 +33,18 @@ class DeckView(c: Context) : View(c) {
     p.color = 0xFFE6E6E6.toInt(); p.style = Paint.Style.STROKE; p.strokeWidth = r * 0.035f; p.strokeCap = Paint.Cap.ROUND; cv.drawLine(px, py, px, py + r * 1.2f, p)
     p.style = Paint.Style.FILL; cv.drawCircle(px, py, r * 0.09f, p); p.color = 0xFFB0B0B0.toInt(); cv.drawRoundRect(RectF(px - r * 0.05f, py + r * 1.15f, px + r * 0.05f, py + r * 1.3f), 6f, 6f, p); cv.restore()
   }
+  private fun lighten(c: Int, f: Float): Int { val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+    return (0xFF shl 24) or ((r + ((255 - r) * f).toInt()) shl 16) or ((g + ((255 - g) * f).toInt()) shl 8) or (b + ((255 - b) * f).toInt()) }
+  private fun dim(c: Int): Int { val r = ((c shr 16) and 0xFF) * 7 / 10; val g = ((c shr 8) and 0xFF) * 7 / 10; val b = (c and 0xFF) * 7 / 10; return (0xFF shl 24) or (r shl 16) or (g shl 8) or b }
   private fun fit(s: String, maxW: Float): String { var t = s; while (t.length > 1 && p.measureText(t) > maxW) t = t.dropLast(1); return if (t.length < s.length) t.trimEnd() + "…" else t }
   private fun cassette(cv: Canvas) {
-    val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val bw = w * 0.92f; val bh = bw * 0.64f; val l = cx - bw / 2; val t = (h - bh) / 2; val k = ((skin % 8) + 8) % 8
+    val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val bw = w * 0.92f; val bh = bw * 0.64f; val l = cx - bw / 2; val t = (h - bh) / 2; val k = ((skin % 16) + 16) % 16
     fun X(f: Float) = l + bw * f
     fun Y(f: Float) = t + bw * f
-    p.shader = null; p.style = Paint.Style.FILL; p.color = SH[k]; cv.drawRoundRect(RectF(l, t, l + bw, t + bh), bw * 0.035f, bw * 0.035f, p)
+    p.shader = null; p.style = Paint.Style.FILL; p.color = SH[k]
+    if (finish == 2) p.shader = LinearGradient(l, t, l + bw, t + bh, intArrayOf(lighten(SH[k], .35f), SH[k], lighten(SH[k], .15f), dim(SH[k])), null, Shader.TileMode.CLAMP)
+    cv.drawRoundRect(RectF(l, t, l + bw, t + bh), bw * 0.035f, bw * 0.035f, p); p.shader = null
+    if (finish == 1) { p.color = 0x22FFFFFF; cv.drawRoundRect(RectF(l, t, l + bw, t + bh * 0.42f), bw * 0.035f, bw * 0.035f, p) }
     p.style = Paint.Style.STROKE; p.strokeWidth = bw * 0.006f; p.color = 0x66000000; cv.drawRoundRect(RectF(l, t, l + bw, t + bh), bw * 0.035f, bw * 0.035f, p)
     // label
     p.style = Paint.Style.FILL; p.color = LB[k]; cv.drawRoundRect(RectF(X(.05f), Y(.04f), X(.95f), Y(.43f)), bw * 0.012f, bw * 0.012f, p)
