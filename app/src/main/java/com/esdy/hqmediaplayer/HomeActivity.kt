@@ -51,8 +51,8 @@ class HomeActivity : AppCompatActivity() {
       AlertDialog.Builder(this).setTitle("Playing queue").setItems(s.names.toTypedArray()) { _, i -> s.jump(i) }.show() }
     chip("🎵", "Music") { tab = 1; folder = null; render() }; chip("📂", "Browse") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
     chip("🌐", "Network") { val et = EditText(this); et.hint = "https://…/video.mkv"
-      AlertDialog.Builder(this).setTitle("Play network stream").setView(et).setPositiveButton("Play") { _, _ -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(et.text.toString().trim()))) }.show() }
-    chip("⏯", "Resume") { fab.performClick() }; chip("🕘", "Recent") { recentDlg() }; chip("🖧", "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip("📺", "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip("⬇", "Download") { downloadDlg() }
+      AlertDialog.Builder(this).setTitle("Play network stream").setView(et).setPositiveButton("Play") { _, _ -> openUrl(et.text.toString().trim()) }.show() }
+    chip("⏯", "Resume") { fab.performClick() }; chip("🕘", "Recent") { recentDlg() }; chip("🖧", "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip("📺", "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip("⬇", "Download") { downloadDlg() }; chip("🧲", "Torrent") { torrentDlg() }
     gate { start() }; maybeWelcome()
   }
   private fun gate(f: () -> Unit) { val pin = prefs.getString("pin", null); if (pin == null || unlocked) { f(); return }
@@ -66,7 +66,9 @@ class HomeActivity : AppCompatActivity() {
   override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { load() }
   override fun onResume() { super.onResume(); if (themeKey() != appliedKey) { recreate(); return }; render(); tickMini() }
   override fun onPause() { super.onPause(); h.removeCallbacksAndMessages(null) }
-  override fun onActivityResult(r: Int, c: Int, d: Intent?) { d?.data?.let { contentResolver.takePersistableUriPermission(it, 1); startActivity(Intent(this, PlayerActivity::class.java).setData(it)) } }
+  override fun onActivityResult(r: Int, c: Int, d: Intent?) { val u = d?.data ?: return
+    if (r == 21) { try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/x-bittorrent").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (e: Exception) { Toast.makeText(this, "No torrent app found. Install a torrent app first.", Toast.LENGTH_LONG).show() }; return }
+    try { contentResolver.takePersistableUriPermission(u, 1) } catch (_: Exception) {}; startActivity(Intent(this, PlayerActivity::class.java).setData(u)) }
   override fun onBackPressed() { if (folder != null) { folder = null; render() } else if (tab == 1 || flat) { tab = 0; flat = false; render() } else super.onBackPressed() }
 
   private fun share(u: Uri) { try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(contentResolver.getType(u) ?: "*/*").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) } catch (_: Exception) { Toast.makeText(this, "Cannot share this file", Toast.LENGTH_SHORT).show() } }
@@ -80,6 +82,14 @@ class HomeActivity : AppCompatActivity() {
       .setNegativeButton("Cancel", null).show() }
   private fun maybeWelcome() { if (prefs.getBoolean("welcome", false)) return; prefs.edit().putBoolean("welcome", true).apply()
     AlertDialog.Builder(this).setTitle("Welcome to ESDY HQ Player").setMessage(T.TIPS).setPositiveButton("Got it", null).show() }
+  private fun openUrl(u0: String) { val u = M3u.fixUrl(u0); if (M3u.isPlaylistUrl(u)) startActivity(Intent(this, IptvActivity::class.java).putExtra("open_url", u)) else startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(u))) }
+  private fun torrentDlg() { val et = EditText(this); et.hint = "Paste a magnet link (magnet:?xt=...)"
+    AlertDialog.Builder(this).setTitle("Torrent download").setMessage("Opens your torrent app (for example uTorrent) to download. Only download files you have the right to. Finished videos appear in your folders here.").setView(et)
+      .setPositiveButton("Open in torrent app") { _, _ -> val m = et.text.toString().trim()
+        if (!m.startsWith("magnet:")) { Toast.makeText(this, "Paste a link that starts with magnet:", Toast.LENGTH_LONG).show(); return@setPositiveButton }
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(m))) } catch (e: Exception) { Toast.makeText(this, "No torrent app installed. Install uTorrent or a similar app.", Toast.LENGTH_LONG).show() } }
+      .setNeutralButton("Pick .torrent file") { _, _ -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 21) }
+      .setNegativeButton("My downloads") { _, _ -> if (videos.any { it.folder == "Download" }) { tab = 0; flat = false; folder = "Download"; render() } else Toast.makeText(this, "No videos in Download yet. Check Folders.", Toast.LENGTH_LONG).show() }.show() }
   private fun recentDlg() { val r = Recent.list(this); if (r.isEmpty()) { Toast.makeText(this, "Nothing played yet", Toast.LENGTH_SHORT).show(); return }
     AlertDialog.Builder(this).setTitle("Recently played").setItems(r.map { it.second }.toTypedArray()) { _, i -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(r[i].first))) }.show() }
   private fun playlistsDlg() { val n = Playlists.names(this)

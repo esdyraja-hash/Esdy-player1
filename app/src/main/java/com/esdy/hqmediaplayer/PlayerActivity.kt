@@ -41,7 +41,7 @@ class PlayerActivity : AppCompatActivity() {
   private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
   private class QA(val id: String, val icon: String, val label: String, val act: () -> Unit, val on: () -> Boolean = { false })
   private lateinit var lib: LibVLC; private lateinit var mp: MediaPlayer; private lateinit var am: AudioManager
-  private lateinit var vlc: VLCVideoLayout; private lateinit var hud: TextView; private lateinit var seek: SeekBar
+  private lateinit var video: VLCVideoLayout; private lateinit var hud: TextView; private lateinit var seek: SeekBar
   private lateinit var top: View; private lateinit var bottom: View; private lateinit var qa: LinearLayout; private lateinit var night: View
   private lateinit var panelHost: View; private lateinit var panel: LinearLayout; private lateinit var bPlay: ImageButton; private lateinit var bDec: Button; private lateinit var bUnlock: View
   private val h = Handler(Looper.getMainLooper()); private val prefs by lazy { getSharedPreferences("esdy", 0) }
@@ -52,7 +52,7 @@ class PlayerActivity : AppCompatActivity() {
   private var subA: List<Subs.Cue> = emptyList(); private var subB: List<Subs.Cue> = emptyList(); private var learn = false; private var tapTr = true; private var autoTr = false; private var subOff = 0L
   private var trFrom = 0; private var trTo = 1; private var translator: com.google.mlkit.nl.translate.Translator? = null; private var trReady = false; private val trCache = HashMap<String, String>(); private var curA = ""; private var prevSpu = -2
   private lateinit var subBox: LinearLayout; private lateinit var subL1: TextView; private lateinit var subL2: TextView
-  private var voutSeen = false; private var attached = true; private var vfixAsked = false
+  private var voutSeen = false; private var attached = true; private var vfixAsked = false; private var opts = listOf<String>()
   private var eq: MediaPlayer.Equalizer? = null; private var eqOn = false; private var eqPreset = -1
   private val scales = arrayOf(MediaPlayer.ScaleType.SURFACE_BEST_FIT, MediaPlayer.ScaleType.SURFACE_FIT_SCREEN, MediaPlayer.ScaleType.SURFACE_FILL, MediaPlayer.ScaleType.SURFACE_16_9, MediaPlayer.ScaleType.SURFACE_4_3, MediaPlayer.ScaleType.SURFACE_ORIGINAL)
   private val scaleNames = listOf("Best fit", "Crop", "Stretch", "16:9", "4:3", "Original")
@@ -62,22 +62,23 @@ class PlayerActivity : AppCompatActivity() {
   private val longP = Runnable { if (mode == 0 && !locked && gp("g_long")) { fast = true; mp.rate = 2f; hud("2x") } }
   private val hideHud = Runnable { hud.visibility = View.GONE }; private val hideUi = Runnable { if (mp.isPlaying && panelHost.visibility != View.VISIBLE) showUi(false) }
   private val sgd by lazy { ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-    override fun onScale(d: ScaleGestureDetector): Boolean { zoom = (zoom * d.scaleFactor).coerceIn(1f, 4f); vlc.scaleX = zoom * (if (mirror) -1 else 1); vlc.scaleY = zoom; hud("${(zoom * 100).toInt()}%"); return true } }) }
+    override fun onScale(d: ScaleGestureDetector): Boolean { zoom = (zoom * d.scaleFactor).coerceIn(1f, 4f); video.scaleX = zoom * (if (mirror) -1 else 1); video.scaleY = zoom; hud("${(zoom * 100).toInt()}%"); return true } }) }
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b); if (getSharedPreferences("esdy", 0).getBoolean("keep_on", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // screen stays awake while playing
     setContentView(R.layout.activity_player); requestedOrientation = orients[0]; immersive()
     am = getSystemService(AUDIO_SERVICE) as AudioManager
     MusicService.instance?.pause()
-    vlc = findViewById(R.id.vlc); hud = findViewById(R.id.hud); seek = findViewById(R.id.seek); top = findViewById(R.id.top); bottom = findViewById(R.id.bottom)
+    video = findViewById(R.id.video); hud = findViewById(R.id.hud); seek = findViewById(R.id.seek); top = findViewById(R.id.top); bottom = findViewById(R.id.bottom)
     qa = findViewById(R.id.qa); night = findViewById(R.id.night); panelHost = findViewById(R.id.panelHost); panel = findViewById(R.id.panel)
     bPlay = findViewById(R.id.bPlay); bDec = findViewById(R.id.bDec); bUnlock = findViewById(R.id.bUnlock)
     subBox = findViewById(R.id.subBox); subL1 = findViewById(R.id.subL1); subL2 = findViewById(R.id.subL2); subL1.movementMethod = LinkMovementMethod.getInstance(); subL1.highlightColor = 0
     uris = intent.getStringArrayListExtra("uris") ?: listOfNotNull(intent.data?.toString())
+    opts = intent.getStringArrayListExtra("opts") ?: listOf()
     names = intent.getStringArrayListExtra("names") ?: uris.map { dname(it) }
     idx = intent.getIntExtra("index", 0); if (uris.isEmpty()) { finish(); return }
-    lib = try { LibVLC(this, vlcArgs()) } catch (e: Exception) { LibVLC(this, arrayListOf("--no-drop-late-frames", "--no-skip-frames")) }; mp = MediaPlayer(lib); mp.attachViews(vlc, null, true, false)
-    mp.setEventListener { e -> when (e.type) { MediaPlayer.Event.EndReached -> runOnUiThread { onEnd() }; MediaPlayer.Event.Vout -> if (e.voutCount > 0) voutSeen = true } }
+    lib = try { LibVLC(this, engineArgs()) } catch (e: Exception) { LibVLC(this, arrayListOf("--no-drop-late-frames", "--no-skip-frames")) }; mp = MediaPlayer(lib); mp.attachViews(video, null, true, false)
+    mp.setEventListener { e -> when (e.type) { MediaPlayer.Event.EndReached -> runOnUiThread { onEnd() }; MediaPlayer.Event.Vout -> if (e.voutCount > 0) voutSeen = true; MediaPlayer.Event.EncounteredError -> runOnUiThread { hud("Cannot play this stream. It may be offline or blocked.") } } }
     fun b(id: Int, f: () -> Unit) = findViewById<View>(id).setOnClickListener { f(); wake() }
     b(R.id.bBack) { finish() }; b(R.id.bPlay) { if (mp.isPlaying) mp.pause() else mp.play() }
     b(R.id.bPrev) { if (mp.time > 5000 || idx == 0) mp.time = 0 else load(idx - 1) }; b(R.id.bNext) { if (idx < uris.size - 1) load(idx + 1) }
@@ -85,9 +86,9 @@ class PlayerActivity : AppCompatActivity() {
     b(R.id.bAr) { aspI = (aspI + 1) % scales.size; mp.videoScale = scales[aspI]; hud(scaleNames[aspI]) }; b(R.id.bPip) { pip() }
     b(R.id.bCast) { castP() }; b(R.id.bAud) { audioP() }; b(R.id.bSub) { subP() }; b(R.id.bDec) { decoderDlg() }; b(R.id.bMore) { moreP() }
     seek.setOnSeekBarChangeListener(onSeek { p, user -> if (user && mp.length > 0) mp.time = mp.length * p / 1000 })
-    vlc.setOnTouchListener { _, e -> gesture(e); true }; renderQA(); load(idx); tick(); subTick()
+    video.setOnTouchListener { _, e -> gesture(e); true }; renderQA(); load(idx); tick(); subTick()
   }
-  // ---------- casting (Chromecast and other renderers found by LibVLC)
+  // ---------- casting (Chromecast and other renderers found by the media engine)
   private val renderers = ArrayList<RendererItem>(); private val discoverers = ArrayList<RendererDiscoverer>()
   private fun castP() {
     if (discoverers.isEmpty()) { hud("Searching for cast devices…")
@@ -142,7 +143,7 @@ class PlayerActivity : AppCompatActivity() {
   private fun dname(s: String): String { val u = Uri.parse(s)
     if (u.scheme == "content") try { contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0)?.let { n -> return n } } } catch (_: Exception) {}
     return u.lastPathSegment?.substringAfterLast('/') ?: "Video" }
-  private fun vlcArgs(): ArrayList<String> = arrayListOf("--no-drop-late-frames", "--no-skip-frames", "--freetype-rel-fontsize=" + SIZE_V[prefs.getInt("sub_size_i", 1)], "--freetype-color=" + COLOR_V[prefs.getInt("sub_color_i", 0)],
+  private fun engineArgs(): ArrayList<String> = arrayListOf("--no-drop-late-frames", "--no-skip-frames", "--http-user-agent=ESDY-Player", "--freetype-rel-fontsize=" + SIZE_V[prefs.getInt("sub_size_i", 1)], "--freetype-color=" + COLOR_V[prefs.getInt("sub_color_i", 0)],
     "--freetype-outline-thickness=" + OUT_V[prefs.getInt("sub_out_i", 2)], "--freetype-background-opacity=" + BG_V[prefs.getInt("sub_bg_i", 0)], "--sub-margin=" + POS_V[prefs.getInt("sub_pos_i", 0)]).also { if (prefs.getBoolean("sub_bold", false)) it.add("--freetype-bold") }
   private fun restartPlayer() { prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); recreate() }
   private fun choice(title: String, names: List<String>, key: String, def: Int, restart: Boolean) { AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names.toTypedArray(), prefs.getInt(key, def)) { d, w ->
@@ -174,7 +175,7 @@ class PlayerActivity : AppCompatActivity() {
     try { pfd?.close() } catch (_: Exception) {}; pfd = null
     val m = if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u)
     when (hw) { 0 -> m.setHWDecoderEnabled(true, false); 1 -> m.setHWDecoderEnabled(true, true); else -> m.setHWDecoderEnabled(false, false) }
-    ENC_V[prefs.getInt("sub_enc_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":subsdec-encoding=$it") }; LANG_V[prefs.getInt("sub_lang_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":sub-language=$it") }; if (u.scheme == "http" || u.scheme == "https") m.addOption(":network-caching=1500"); mp.media = m; m.release(); mp.rate = speed; mp.volume = if (muted) 0 else boost; mp.play(); abA = -1; abB = -1; h.postDelayed({ mp.spuDelay = prefs.getInt("sub_sync", 0) * 1000L }, 1500)
+    ENC_V[prefs.getInt("sub_enc_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":subsdec-encoding=$it") }; LANG_V[prefs.getInt("sub_lang_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":sub-language=$it") }; if (u.scheme == "http" || u.scheme == "https") m.addOption(":network-caching=1500"); opts.getOrNull(i)?.split("\u0001")?.let { o -> if (o.size > 1) { if (o[0].isNotEmpty()) m.addOption(":http-user-agent=" + o[0]); if (o[1].isNotEmpty()) m.addOption(":http-referrer=" + o[1]) } }; mp.media = m; m.release(); mp.rate = speed; mp.volume = if (muted) 0 else boost; mp.play(); abA = -1; abB = -1; h.postDelayed({ mp.spuDelay = prefs.getInt("sub_sync", 0) * 1000L }, 1500)
     val p = prefs.getLong("pos:" + uris[i], 0); if (p > 5000 && prefs.getBoolean("resume", true)) h.postDelayed({ mp.time = p; hud("Resumed ${fmt(p)}") }, 900)
     applyEq(); h.postDelayed({ checkVideo(i) }, 4500)
   }
@@ -199,16 +200,16 @@ class PlayerActivity : AppCompatActivity() {
       MotionEvent.ACTION_DOWN -> { sx = e.x; sy = e.y; mode = 0; startT = mp.time; startVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         startBr = window.attributes.screenBrightness.let { if (it < 0) .5f else it }; h.postDelayed(longP, 500) }
       MotionEvent.ACTION_MOVE -> if (!locked && mode >= 0) { val dx = e.x - sx; val dy = e.y - sy
-        if (mode == 0 && (abs(dx) > 40 || abs(dy) > 40)) { mode = if (abs(dx) > abs(dy)) 1 else if (sx < vlc.width / 2) 2 else 3; h.removeCallbacks(longP); if ((mode == 1 && !gp("g_seek")) || (mode == 2 && !gp("g_br")) || (mode == 3 && !gp("g_vol"))) mode = -1 }
+        if (mode == 0 && (abs(dx) > 40 || abs(dy) > 40)) { mode = if (abs(dx) > abs(dy)) 1 else if (sx < video.width / 2) 2 else 3; h.removeCallbacks(longP); if ((mode == 1 && !gp("g_seek")) || (mode == 2 && !gp("g_br")) || (mode == 3 && !gp("g_vol"))) mode = -1 }
         when (mode) {
           1 -> { val p = (startT + dx * 60).toLong().coerceIn(0, maxOf(0, mp.length)); mp.time = p; hud("${if (dx > 0) "+" else "−"}${abs(p - startT) / 1000}s   ${fmt(p)}") }
-          2 -> { val br = (startBr - dy / vlc.height).coerceIn(.02f, 1f); window.attributes = window.attributes.also { it.screenBrightness = br }; hud("☀ ${(br * 100).toInt()}%") }
-          3 -> { val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC); val v = (startVol - dy / vlc.height * mx).toInt().coerceIn(0, mx); am.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); hud("🔊 ${v * 100 / mx}%") } } }
+          2 -> { val br = (startBr - dy / video.height).coerceIn(.02f, 1f); window.attributes = window.attributes.also { it.screenBrightness = br }; hud("☀ ${(br * 100).toInt()}%") }
+          3 -> { val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC); val v = (startVol - dy / video.height * mx).toInt().coerceIn(0, mx); am.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); hud("🔊 ${v * 100 / mx}%") } } }
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { h.removeCallbacks(longP); if (fast) { mp.rate = speed; fast = false; mode = -1 }
         if (mode == 0 && e.actionMasked == MotionEvent.ACTION_UP) {
           if (panelHost.visibility == View.VISIBLE) { panelHost.visibility = View.GONE; return }
           val n = SystemClock.uptimeMillis()
-          if (!locked && gp("g_dbl") && n - lastTap < 300) { val st = prefs.getInt("seek_step", 10) * 1000L; when { e.x < vlc.width * .35 -> { mp.time -= st; hud("−${st / 1000}s") }; e.x > vlc.width * .65 -> { mp.time += st; hud("+${st / 1000}s") }; else -> if (mp.isPlaying) mp.pause() else mp.play() }; lastTap = 0 }
+          if (!locked && gp("g_dbl") && n - lastTap < 300) { val st = prefs.getInt("seek_step", 10) * 1000L; when { e.x < video.width * .35 -> { mp.time -= st; hud("−${st / 1000}s") }; e.x > video.width * .65 -> { mp.time += st; hud("+${st / 1000}s") }; else -> if (mp.isPlaying) mp.pause() else mp.play() }; lastTap = 0 }
           else { lastTap = n; if (locked) bUnlock.visibility = View.VISIBLE else if (uiOn) showUi(false) else wake() } } }
     }
   }
@@ -225,7 +226,7 @@ class PlayerActivity : AppCompatActivity() {
     QA("spd", "1X", "Speed", { speedP() }, { speed != 1f }), QA("shot", "📷", "Screenshot", { shot() }),
     QA("bg", "🎧", "Background Play", { bg = !bg; hud("Background play " + if (bg) "on" else "off") }, { bg }),
     QA("rot", "⟲", "Screen Rotation", { rotI = (rotI + 1) % orients.size; requestedOrientation = orients[rotI]; hud(orientNames[rotI]) }),
-    QA("mir", "⇋", "Mirror Mode", { mirror = !mirror; vlc.scaleX = zoom * (if (mirror) -1 else 1) }, { mirror }))
+    QA("mir", "⇋", "Mirror Mode", { mirror = !mirror; video.scaleX = zoom * (if (mirror) -1 else 1) }, { mirror }))
   private fun renderQA() { qa.removeAllViews(); val on = prefs.getStringSet("qa", null) ?: qaList().map { it.id }.filter { it != "mir" }.toSet()
     qaList().filter { it.id in on }.forEach { q -> val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(14, 6, 14, 6); minimumWidth = 180 }
       val col = if (q.on()) T.accent(this@PlayerActivity) else -1
@@ -293,6 +294,6 @@ class PlayerActivity : AppCompatActivity() {
   override fun onUserLeaveHint() { if (mp.isPlaying && prefs.getBoolean("auto_pip", true)) pip() }
   override fun onBackPressed() { if (panelHost.visibility == View.VISIBLE) panelHost.visibility = View.GONE else super.onBackPressed() }
   override fun onStop() { super.onStop(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); val inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode; if (!bg && !inPip) mp.pause(); if (!inPip && attached) { try { mp.detachViews() } catch (_: Throwable) {}; attached = false } }
-  override fun onStart() { super.onStart(); if (!attached && ::mp.isInitialized) { mp.attachViews(vlc, null, true, false); attached = true; voutSeen = false; h.postDelayed({ checkVideo(idx) }, 4500) } }
+  override fun onStart() { super.onStart(); if (!attached && ::mp.isInitialized) { mp.attachViews(video, null, true, false); attached = true; voutSeen = false; h.postDelayed({ checkVideo(idx) }, 4500) } }
   override fun onDestroy() { super.onDestroy(); translator?.close(); discoverers.forEach { try { it.stop(); it.release() } catch (_: Throwable) {} }; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); if (attached) { try { mp.detachViews() } catch (_: Throwable) {} }; mp.release(); lib.release() }
 }

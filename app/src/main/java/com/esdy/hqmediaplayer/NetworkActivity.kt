@@ -71,8 +71,9 @@ class NetworkActivity : AppCompatActivity() {
         if (us.text.isNotBlank()) url = url.replaceFirst("://", "://" + Uri.encode(us.text.toString()) + (if (pw.text.isNotEmpty()) ":" + Uri.encode(pw.text.toString()) else "") + "@")
         val a = servers(); a.put(JSONObject().put("n", n.text.toString().ifBlank { u.text.toString().trim() }).put("u", url)); prefs.edit().putString("servers", a.toString()).apply(); showServers()
       } else Toast.makeText(this, "The address must start with smb:// or ftp://", Toast.LENGTH_LONG).show() }.setNegativeButton("Cancel", null).show() }
+  private fun openUrl(u0: String) { val u = M3u.fixUrl(u0); if (M3u.isPlaylistUrl(u)) startActivity(Intent(this, IptvActivity::class.java).putExtra("open_url", u)) else startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(u))) }
   private fun urlDlg() { val et = EditText(this); et.hint = "https://…/video.mkv"
-    AlertDialog.Builder(this).setTitle("Play a stream URL").setView(et).setPositiveButton("Play") { _, _ -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(et.text.toString().trim()))) }.setNegativeButton("Cancel", null).show() }
+    AlertDialog.Builder(this).setTitle("Play a stream URL").setView(et).setPositiveButton("Play") { _, _ -> openUrl(et.text.toString().trim()) }.setNegativeButton("Cancel", null).show() }
   override fun onBackPressed() { if (inServers) { super.onBackPressed(); return }; stack.removeLastOrNull(); val prev = stack.lastOrNull(); if (prev == null) showServers() else if (prev == "discover://") discover() else browse(prev) }
   override fun onDestroy() { super.onDestroy(); browser?.release(); lib.release() }
 }

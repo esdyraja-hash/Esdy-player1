@@ -30,7 +30,8 @@ class SettingsActivity : AppCompatActivity() {
     sec("Privacy"); row("App lock PIN", if (prefs.getString("pin", null) == null) "Off" else "On") { pinDlg() }
     val hid = prefs.getStringSet("hidden", emptySet()) ?: emptySet<String>(); row("Hidden folders", "${hid.size} hidden") { hideDlg() }
     sec("Help"); row("Help and tips", "How to use the player") { AlertDialog.Builder(this).setTitle("Tips").setMessage(T.TIPS).setPositiveButton("Close", null).show() }
-    sec("About"); row("ESDY HQ Media Player", "Version 3.0 · LibVLC engine") {}
+    sec("About"); row("ESDY HQ Media Player", "Version 3.0") {}
+    row("Open-source licences", "Libraries used in this app") { AlertDialog.Builder(this).setTitle("Open-source licences").setMessage(T.LICENSES).setPositiveButton("Close", null).show() }
   }
   private fun sec(t: String) { box.addView(TextView(this).apply { text = t; textSize = 13f; setTextColor(T.accent(this@SettingsActivity)); setPadding(dp(18), dp(20), dp(18), dp(4)) }) }
   private fun row(t: String, s: String, f: () -> Unit) {

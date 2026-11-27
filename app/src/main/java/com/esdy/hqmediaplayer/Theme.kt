@@ -16,6 +16,7 @@ object T {
   fun chip(c: Context) = pick(c, 0xFFE3EAF8, 0xFF262B35, 0xFF1C1C1C)
   fun text(c: Context) = pick(c, 0xFF1B1F3B, 0xFFF1F3F8, 0xFFF1F3F8)
   fun sub(c: Context) = pick(c, 0xFF7A8094, 0xFF9AA0B2, 0xFF8E93A3)
+  val LICENSES = "This app uses open-source software:\n\n• The audio and video engine (LibVLC), under the GNU LGPL v2.1 or later.\n• Google ML Kit translation, under Google's terms.\n• AndroidX libraries, under the Apache 2.0 licence.\n• Icon shapes based on Material icons, under the Apache 2.0 licence.\n\nFull licence texts and source code are available from each project's website."
   val TIPS = "• Swipe left or right on a video to seek. Swipe the left side for brightness and the right side for volume.\n\n• Double-tap the left or right side to skip. Double-tap the middle to pause.\n\n• Press and hold for 2x speed. Pinch to zoom.\n\n• No picture? Tap HW at the top and try SW.\n\n• CC, then Learning mode: load subtitles and tap words to translate.\n\n• Tap the cast icon to play on a TV.\n\n• Long-press a video or song to share it.\n\n• Music: tap the ⋮ menu to change the cassette skin or add to a playlist.\n\n• Settings: themes, gestures, PIN lock and hidden folders."
   fun dark(c: Int, f: Float): Int { val r = (((c shr 16) and 0xFF) * f).toInt(); val g = (((c shr 8) and 0xFF) * f).toInt(); val b = ((c and 0xFF) * f).toInt(); return (0xFF shl 24) or (r shl 16) or (g shl 8) or b }
 }

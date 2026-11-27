@@ -36,7 +36,9 @@ class IptvActivity : AppCompatActivity() {
     groupBtn = TextView(me).apply { text = "Group: All ▾"; textSize = 14f; setTextColor(T.sub(me)); setPadding(dp(18), dp(6), dp(18), dp(6)); setOnClickListener { groupDlg() } }; root.addView(groupBtn)
     status = TextView(me).apply { textSize = 12f; setTextColor(T.sub(me)); setPadding(dp(18), 0, dp(18), dp(6)) }; root.addView(status)
     lv = ListView(me).apply { divider = null }; root.addView(lv, LinearLayout.LayoutParams(-1, -1)); setContentView(root)
-    val url = prefs.getString("tvurl", null); if (url != null) load(prefs.getString("tvname", "Playlist") ?: "Playlist", url) else playlistDlg()
+    val openUrl = intent.getStringExtra("open_url")
+    if (openUrl != null) { val nm = openUrl.substringAfterLast('/').substringBefore('?').ifEmpty { "Playlist" }; saveList(nm, openUrl); load(nm, openUrl) }
+    else { val url = prefs.getString("tvurl", null); if (url != null) load(prefs.getString("tvname", "Playlist") ?: "Playlist", url) else playlistDlg() }
   }
   private fun lists(): JSONArray = try { JSONArray(prefs.getString("tvlists", "[]")) } catch (e: Exception) { JSONArray() }
   private fun fix(u: String): String { var s = u.trim(); if (s.contains("github.com/") && s.contains("/blob/")) s = s.replace("github.com/", "raw.githubusercontent.com/").replace("/blob/", "/"); return s }
@@ -56,9 +58,9 @@ class IptvActivity : AppCompatActivity() {
       if (i == 0) startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(ex[0].second))) else { saveList(ex[i].first, ex[i].second); load(ex[i].first, ex[i].second) } }.show() }
   private fun groupDlg() { val g = all.map { it.group }.distinct().sorted(); val names = listOf("All channels", "★  Favourites") + g
     AlertDialog.Builder(this).setTitle("Group").setItems(names.toTypedArray()) { _, i -> group = when (i) { 0 -> ""; 1 -> "★"; else -> g[i - 2] }; applyFilter() }.show() }
-  private fun load(name: String, url: String) { plBtn.text = "📋  $name ▾"; status.text = "Loading…"; prefs.edit().putString("tvname", name).putString("tvurl", url).apply()
+  private fun load(name: String, url: String) { plBtn.text = "📋  $name ▾"; status.text = "Loading… big playlists can take up to a minute"; prefs.edit().putString("tvname", name).putString("tvurl", url).apply()
     Thread { val cache = java.io.File(cacheDir, "tv_" + url.hashCode() + ".m3u")
-      val text: String? = try { val c = URL(url).openConnection() as HttpURLConnection; c.connectTimeout = 15000; c.readTimeout = 30000; c.setRequestProperty("User-Agent", "ESDY-Player"); c.instanceFollowRedirects = true
+      val text: String? = try { val c = URL(url).openConnection() as HttpURLConnection; c.connectTimeout = 15000; c.readTimeout = 90000; c.setRequestProperty("User-Agent", "ESDY-Player"); c.instanceFollowRedirects = true
         val t = c.inputStream.bufferedReader().readText(); try { cache.writeText(t) } catch (_: Exception) {}; t } catch (e: Exception) { if (cache.exists()) cache.readText() else null }
       val list = if (text == null) null else M3u.parse(text)
       runOnUiThread { if (list == null || list.isEmpty()) { all = emptyList(); status.text = "Could not load this playlist. Check the link and your internet." } else { all = list; group = ""; status.text = "${list.size} channels · tap to play · long-press for favourite" }; applyFilter() } }.start() }
@@ -77,7 +79,7 @@ class IptvActivity : AppCompatActivity() {
         box.addView(TextView(me).apply { text = (if (c.url in favs) "★ " else "") + c.name; textSize = 15f; setTextColor(T.text(me)); maxLines = 2 }); box.addView(TextView(me).apply { text = c.group; textSize = 12f; setTextColor(T.sub(me)) })
         row.addView(img); row.addView(box); return row } }
     lv.setOnItemClickListener { _, _, i, _ -> val s = maxOf(0, i - 200); val sub = shown.drop(s).take(500)
-      startActivity(Intent(me, PlayerActivity::class.java).setData(Uri.parse(shown[i].url)).putStringArrayListExtra("uris", ArrayList(sub.map { it.url })).putStringArrayListExtra("names", ArrayList(sub.map { it.name })).putExtra("index", i - s)) }
+      startActivity(Intent(me, PlayerActivity::class.java).setData(Uri.parse(shown[i].url)).putStringArrayListExtra("uris", ArrayList(sub.map { it.url })).putStringArrayListExtra("names", ArrayList(sub.map { it.name })).putStringArrayListExtra("opts", ArrayList(sub.map { it.ua + "\u0001" + it.ref })).putExtra("index", i - s)) }
     lv.setOnItemLongClickListener { _, _, i, _ -> val f = (prefs.getStringSet("tvfavs", emptySet()) ?: emptySet<String>()).toMutableSet(); val u = shown[i].url
       val added = f.add(u); if (!added) f.remove(u); prefs.edit().putStringSet("tvfavs", HashSet(f)).apply(); Toast.makeText(me, if (added) "Added to favourites" else "Removed from favourites", Toast.LENGTH_SHORT).show(); applyFilter(); true }
   }
