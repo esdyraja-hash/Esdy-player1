@@ -2,7 +2,7 @@
   <org.videolan.libvlc.util.VLCVideoLayout android:id="@+id/video" android:layout_width="match_parent" android:layout_height="match_parent"/>
   <View android:id="@+id/night" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#66482300" android:visibility="gone"/>
   <TextView android:id="@+id/hud" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center" android:background="#99000000" android:textColor="#fff" android:textSize="22sp" android:padding="12dp" android:visibility="gone"/>
-  <LinearLayout android:id="@+id/top" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top" android:orientation="vertical" android:background="#99000000" android:padding="6dp">
+  <LinearLayout android:id="@+id/top" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="top" android:orientation="vertical" android:background="@drawable/bar_top" android:padding="6dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
       <ImageButton android:id="@+id/bBack" android:layout_width="48dp" android:layout_height="48dp" android:src="@drawable/ic_back" android:background="?attr/selectableItemBackgroundBorderless" android:scaleType="fitCenter" android:padding="12dp" />
       <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#fff" android:textSize="14sp" android:maxLines="2" android:paddingStart="6dp"/>
@@ -13,7 +13,7 @@
     </LinearLayout>
     <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none"><LinearLayout android:id="@+id/qa" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"/></HorizontalScrollView>
   </LinearLayout>
-  <LinearLayout android:id="@+id/bottom" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="vertical" android:background="#99000000" android:padding="6dp">
+  <LinearLayout android:id="@+id/bottom" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="vertical" android:background="@drawable/bar_bottom" android:padding="6dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
       <TextView android:id="@+id/tCur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#fff" android:text="00:00" android:padding="6dp"/>
       <SeekBar android:id="@+id/seek" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:max="1000"/>

@@ -1,5 +1,6 @@
 package com.esdy.hqmediaplayer
 
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -14,7 +15,7 @@ class SettingsActivity : AppCompatActivity() {
   private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
   override fun onCreate(b: Bundle?) {
     super.onCreate(b)
-    val sv = ScrollView(this).apply { setBackgroundColor(T.bg(this@SettingsActivity)) }
+    val sv = ScrollView(this).apply { background = T.bgDrawable(this@SettingsActivity) }
     box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(30), 0, dp(24)) }; sv.addView(box); setContentView(sv); build()
   }
   private fun build() { box.removeAllViews()
@@ -33,15 +34,17 @@ class SettingsActivity : AppCompatActivity() {
     sec("About"); row("ESDY HQ Media Player", "Version 3.0") {}
     row("Open-source licences", "Libraries used in this app") { AlertDialog.Builder(this).setTitle("Open-source licences").setMessage(T.LICENSES).setPositiveButton("Close", null).show() }
   }
+  private fun cardBg() = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(T.card(this@SettingsActivity)) }
+  private fun lp() = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(3), dp(12), dp(3)) }
   private fun sec(t: String) { box.addView(TextView(this).apply { text = t; textSize = 13f; setTextColor(T.accent(this@SettingsActivity)); setPadding(dp(18), dp(20), dp(18), dp(4)) }) }
   private fun row(t: String, s: String, f: () -> Unit) {
-    val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(12), dp(18), dp(12)); setOnClickListener { f() } }
-    c.addView(TextView(this).apply { text = t; textSize = 16f; setTextColor(T.text(this@SettingsActivity)) }); c.addView(TextView(this).apply { text = s; textSize = 12f; setTextColor(T.sub(this@SettingsActivity)) }); box.addView(c) }
+    val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(12), dp(18), dp(12)); background = cardBg(); setOnClickListener { f() } }
+    c.addView(TextView(this).apply { text = t; textSize = 16f; setTextColor(T.text(this@SettingsActivity)) }); c.addView(TextView(this).apply { text = s; textSize = 12f; setTextColor(T.sub(this@SettingsActivity)) }); box.addView(c, lp()) }
   private fun sw(t: String, s: String, key: String, def: Boolean = true) {
-    val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(10)) }
+    val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(10)); background = cardBg() }
     val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
     c.addView(TextView(this).apply { text = t; textSize = 16f; setTextColor(T.text(this@SettingsActivity)) }); c.addView(TextView(this).apply { text = s; textSize = 12f; setTextColor(T.sub(this@SettingsActivity)) })
-    r.addView(c); r.addView(SwitchCompat(this).apply { isChecked = prefs.getBoolean(key, def); setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(key, on).apply() } }); box.addView(r) }
+    r.addView(c); r.addView(SwitchCompat(this).apply { isChecked = prefs.getBoolean(key, def); setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(key, on).apply() } }); box.addView(r, lp()) }
   private fun ask(title: String, cb: (String) -> Unit) { val et = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
     AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("OK") { _, _ -> cb(et.text.toString()) }.setNegativeButton("Cancel", null).show() }
   private fun setPin() { ask("New PIN (4 to 8 digits)") { p -> if (p.length in 4..8) { prefs.edit().putString("pin", p).apply(); build() } else Toast.makeText(this, "PIN must be 4 to 8 digits", Toast.LENGTH_SHORT).show() } }

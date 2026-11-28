@@ -27,9 +27,9 @@ class IptvActivity : AppCompatActivity() {
   private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
 
   override fun onCreate(b: Bundle?) { super.onCreate(b); val me = this@IptvActivity
-    val root = LinearLayout(me).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(T.bg(me)); setPadding(0, dp(30), 0, 0) }
+    val root = LinearLayout(me).apply { orientation = LinearLayout.VERTICAL; background = T.bgDrawable(me); setPadding(0, dp(30), 0, 0) }
     root.addView(TextView(me).apply { text = "←   TV channels"; textSize = 22f; setTextColor(T.text(me)); setPadding(dp(18), dp(12), dp(18), dp(6)); setOnClickListener { finish() } })
-    plBtn = TextView(me).apply { text = "📋  Choose a playlist ▾"; textSize = 15f; setTextColor(T.accent(me)); setPadding(dp(18), dp(8), dp(18), dp(8)); setOnClickListener { playlistDlg() } }; root.addView(plBtn)
+    plBtn = TextView(me).apply { text = "Choose a playlist ▾"; setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_queue, 0, 0, 0); compoundDrawablePadding = dp(10); compoundDrawables[0]?.mutate()?.setTint(T.accent(me)); textSize = 15f; setTextColor(T.accent(me)); setPadding(dp(18), dp(8), dp(18), dp(8)); setOnClickListener { playlistDlg() } }; root.addView(plBtn)
     val search = EditText(me).apply { hint = "Search channels"; setTextColor(T.text(me)); setHintTextColor(T.sub(me)); setSingleLine(); setPadding(dp(18), dp(10), dp(18), dp(10))
       addTextChangedListener(object : TextWatcher { override fun afterTextChanged(s: Editable?) { q = s.toString().trim().lowercase(); applyFilter() }
         override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}; override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {} }) }; root.addView(search)
@@ -58,7 +58,7 @@ class IptvActivity : AppCompatActivity() {
       if (i == 0) startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(ex[0].second))) else { saveList(ex[i].first, ex[i].second); load(ex[i].first, ex[i].second) } }.show() }
   private fun groupDlg() { val g = all.map { it.group }.distinct().sorted(); val names = listOf("All channels", "★  Favourites") + g
     AlertDialog.Builder(this).setTitle("Group").setItems(names.toTypedArray()) { _, i -> group = when (i) { 0 -> ""; 1 -> "★"; else -> g[i - 2] }; applyFilter() }.show() }
-  private fun load(name: String, url: String) { plBtn.text = "📋  $name ▾"; status.text = "Loading… big playlists can take up to a minute"; prefs.edit().putString("tvname", name).putString("tvurl", url).apply()
+  private fun load(name: String, url: String) { plBtn.text = "$name ▾"; status.text = "Loading… big playlists can take up to a minute"; prefs.edit().putString("tvname", name).putString("tvurl", url).apply()
     Thread { val cache = java.io.File(cacheDir, "tv_" + url.hashCode() + ".m3u")
       val text: String? = try { val c = URL(url).openConnection() as HttpURLConnection; c.connectTimeout = 15000; c.readTimeout = 90000; c.setRequestProperty("User-Agent", "ESDY-Player"); c.instanceFollowRedirects = true
         val t = c.inputStream.bufferedReader().readText(); try { cache.writeText(t) } catch (_: Exception) {}; t } catch (e: Exception) { if (cache.exists()) cache.readText() else null }

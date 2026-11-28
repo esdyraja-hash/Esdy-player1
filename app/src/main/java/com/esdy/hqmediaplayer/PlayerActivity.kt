@@ -236,7 +236,9 @@ class PlayerActivity : AppCompatActivity() {
 
   // ---------- side panel helpers
   private fun openPanel(title: String, fill: LinearLayout.() -> Unit) { panel.removeAllViews(); panel.item(title, 22f); panel.fill(); panelHost.visibility = View.VISIBLE; h.removeCallbacks(hideUi) }
-  private fun LinearLayout.item(t: String, sp: Float = 16f, cb: (() -> Unit)? = null): TextView { val x = TextView(this@PlayerActivity).apply { text = t; textSize = sp; setTextColor(-1); setPadding(8, 24, 8, 24); cb?.let { c -> setOnClickListener { c() } } }; addView(x); return x }
+  private fun LinearLayout.item(t: String, sp: Float = 16f, cb: (() -> Unit)? = null): TextView { val res = T.iconFor(t.substringBefore("  "))
+    val x = TextView(this@PlayerActivity).apply { text = if (res != 0) t.substringAfter("  ") else t; textSize = sp; setTextColor(-1); setPadding(8, 24, 8, 24); cb?.let { c -> setOnClickListener { c() } }
+      if (res != 0) { setCompoundDrawablesWithIntrinsicBounds(res, 0, 0, 0); compoundDrawablePadding = 24; compoundDrawables[0]?.mutate()?.setTint(T.accent(this@PlayerActivity)) } }; addView(x); return x }
   private fun LinearLayout.check(t: String, on: Boolean, cb: (Boolean) -> Unit) { addView(CheckBox(this@PlayerActivity).apply { text = t; isChecked = on; textSize = 16f; setTextColor(-1); setOnCheckedChangeListener { _, b -> cb(b) } }) }
   private fun LinearLayout.radios(opts: List<String>, sel: Int, cb: (Int) -> Unit) { val g = RadioGroup(this@PlayerActivity); opts.forEachIndexed { i, t -> g.addView(RadioButton(this@PlayerActivity).apply { id = View.generateViewId(); text = t; textSize = 16f; setTextColor(-1); isChecked = i == sel; setOnClickListener { cb(i) } }) }; addView(g) }
   private fun LinearLayout.stepper(label: String, text: () -> String, d: (Int) -> Unit) { val r = LinearLayout(this@PlayerActivity).apply { gravity = Gravity.CENTER_VERTICAL }

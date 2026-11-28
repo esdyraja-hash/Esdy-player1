@@ -34,7 +34,7 @@ class HomeActivity : AppCompatActivity() {
   private val ex = Executors.newFixedThreadPool(2); private val cache = HashMap<Uri, Bitmap?>(); private val h = Handler(Looper.getMainLooper())
   private val prefs by lazy { getSharedPreferences("esdy", 0) }
   private lateinit var grid: GridView; private var appliedKey = ""; private lateinit var lv: ListView; private lateinit var title: TextView; private lateinit var mini: View; private lateinit var miniTitle: TextView
-  private lateinit var miniPlay: TextView; private lateinit var navL: TextView; private lateinit var navM: TextView; private lateinit var fab: View
+  private lateinit var miniPlay: ImageView; private lateinit var navL: TextView; private lateinit var navM: TextView; private lateinit var fab: View
 
   override fun onCreate(b: Bundle?) {
     super.onCreate(b); setContentView(R.layout.activity_home)
@@ -49,10 +49,10 @@ class HomeActivity : AppCompatActivity() {
     miniPlay.setOnClickListener { MusicService.instance?.toggle() }; mini.setOnClickListener { startActivity(Intent(this, MusicActivity::class.java)) }; findViewById<View>(R.id.miniNext).setOnClickListener { MusicService.instance?.let { it.next() } }
     findViewById<View>(R.id.miniQ).setOnClickListener { val s = MusicService.instance ?: return@setOnClickListener
       AlertDialog.Builder(this).setTitle("Playing queue").setItems(s.names.toTypedArray()) { _, i -> s.jump(i) }.show() }
-    chip("🎵", "Music") { tab = 1; folder = null; render() }; chip("📂", "Browse") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
-    chip("🌐", "Network") { val et = EditText(this); et.hint = "https://…/video.mkv"
+    chip(R.drawable.ic_music, "Music") { tab = 1; folder = null; render() }; chip(R.drawable.ic_folder, "Browse") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
+    chip(R.drawable.ic_globe, "Network") { val et = EditText(this); et.hint = "https://…/video.mkv"
       AlertDialog.Builder(this).setTitle("Play network stream").setView(et).setPositiveButton("Play") { _, _ -> openUrl(et.text.toString().trim()) }.show() }
-    chip("⏯", "Resume") { fab.performClick() }; chip("🕘", "Recent") { recentDlg() }; chip("🖧", "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip("📺", "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip("⬇", "Download") { downloadDlg() }; chip("🧲", "Torrent") { torrentDlg() }
+    chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Download") { downloadDlg() }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
     gate { start() }; maybeWelcome()
   }
   private fun gate(f: () -> Unit) { val pin = prefs.getString("pin", null); if (pin == null || unlocked) { f(); return }
@@ -67,7 +67,7 @@ class HomeActivity : AppCompatActivity() {
   override fun onResume() { super.onResume(); if (themeKey() != appliedKey) { recreate(); return }; render(); tickMini() }
   override fun onPause() { super.onPause(); h.removeCallbacksAndMessages(null) }
   override fun onActivityResult(r: Int, c: Int, d: Intent?) { val u = d?.data ?: return
-    if (r == 21) { try { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/x-bittorrent").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } catch (e: Exception) { Toast.makeText(this, "No torrent app found. Install a torrent app first.", Toast.LENGTH_LONG).show() }; return }
+    if (r == 21) { sendToTorrent(Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/x-bittorrent").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); return }
     try { contentResolver.takePersistableUriPermission(u, 1) } catch (_: Exception) {}; startActivity(Intent(this, PlayerActivity::class.java).setData(u)) }
   override fun onBackPressed() { if (folder != null) { folder = null; render() } else if (tab == 1 || flat) { tab = 0; flat = false; render() } else super.onBackPressed() }
 
@@ -83,13 +83,18 @@ class HomeActivity : AppCompatActivity() {
   private fun maybeWelcome() { if (prefs.getBoolean("welcome", false)) return; prefs.edit().putBoolean("welcome", true).apply()
     AlertDialog.Builder(this).setTitle("Welcome to ESDY HQ Player").setMessage(T.TIPS).setPositiveButton("Got it", null).show() }
   private fun openUrl(u0: String) { val u = M3u.fixUrl(u0); if (M3u.isPlaylistUrl(u)) startActivity(Intent(this, IptvActivity::class.java).putExtra("open_url", u)) else startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(u))) }
-  private fun torrentDlg() { val et = EditText(this); et.hint = "Paste a magnet link (magnet:?xt=...)"
-    AlertDialog.Builder(this).setTitle("Torrent download").setMessage("Opens your torrent app (for example uTorrent) to download. Only download files you have the right to. Finished videos appear in your folders here.").setView(et)
-      .setPositiveButton("Open in torrent app") { _, _ -> val m = et.text.toString().trim()
-        if (!m.startsWith("magnet:")) { Toast.makeText(this, "Paste a link that starts with magnet:", Toast.LENGTH_LONG).show(); return@setPositiveButton }
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(m))) } catch (e: Exception) { Toast.makeText(this, "No torrent app installed. Install uTorrent or a similar app.", Toast.LENGTH_LONG).show() } }
-      .setNeutralButton("Pick .torrent file") { _, _ -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 21) }
-      .setNegativeButton("My downloads") { _, _ -> if (videos.any { it.folder == "Download" }) { tab = 0; flat = false; folder = "Download"; render() } else Toast.makeText(this, "No videos in Download yet. Check Folders.", Toast.LENGTH_LONG).show() }.show() }
+  private val UT = "com.utorrent.client"
+  private fun torrentDlg() { AlertDialog.Builder(this).setTitle("Torrent download").setItems(arrayOf("Add a magnet link", "Open a .torrent file", "Get uTorrent (Play Store)", "My downloads")) { _, i -> when (i) {
+      0 -> magnetDlg(); 1 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 21); 2 -> getUtorrent()
+      else -> if (videos.any { it.folder == "Download" }) { tab = 0; flat = false; folder = "Download"; render() } else Toast.makeText(this, "No videos in Download yet. Check Folders.", Toast.LENGTH_LONG).show() } }.show() }
+  private fun magnetDlg() { val et = EditText(this); et.hint = "magnet:?xt=urn:btih:..."
+    AlertDialog.Builder(this).setTitle("Add a magnet link").setMessage("Opens uTorrent to download. Only download files you have the right to.").setView(et)
+      .setPositiveButton("Open in uTorrent") { _, _ -> val m = et.text.toString().trim(); if (!m.startsWith("magnet:")) Toast.makeText(this, "Paste a link that starts with magnet:", Toast.LENGTH_LONG).show() else sendToTorrent(Intent(Intent.ACTION_VIEW, Uri.parse(m))) }
+      .setNegativeButton("Cancel", null).show() }
+  private fun sendToTorrent(i: Intent) { try { startActivity(Intent(i).setPackage(UT)) } catch (e: Exception) {
+      AlertDialog.Builder(this).setTitle("uTorrent is not installed").setMessage("Install uTorrent from the Play Store, or use another torrent app you already have.")
+        .setPositiveButton("Get uTorrent") { _, _ -> getUtorrent() }.setNeutralButton("Other app") { _, _ -> try { startActivity(i) } catch (x: Exception) { Toast.makeText(this, "No torrent app found.", Toast.LENGTH_LONG).show() } }.setNegativeButton("Cancel", null).show() } }
+  private fun getUtorrent() { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + UT))) } catch (e: Exception) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + UT))) } catch (x: Exception) { Toast.makeText(this, "Cannot open the store.", Toast.LENGTH_LONG).show() } } }
   private fun recentDlg() { val r = Recent.list(this); if (r.isEmpty()) { Toast.makeText(this, "Nothing played yet", Toast.LENGTH_SHORT).show(); return }
     AlertDialog.Builder(this).setTitle("Recently played").setItems(r.map { it.second }.toTypedArray()) { _, i -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(r[i].first))) }.show() }
   private fun playlistsDlg() { val n = Playlists.names(this)
@@ -102,16 +107,16 @@ class HomeActivity : AppCompatActivity() {
         else { MusicService.start(this, u, nn, ar, if (w == 1) u.indices.random() else 0); startActivity(Intent(this, MusicActivity::class.java)) } }.show() } }.show() }
   private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
   private fun dur(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
-  private fun chip(icon: String, label: String, f: () -> Unit) {
+  private fun chip(icon: Int, label: String, f: () -> Unit) {
     val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(10), dp(4), dp(10), dp(4)); setOnClickListener { f() } }
-    c.addView(TextView(this).apply { text = icon; textSize = 24f; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+    c.addView(ImageView(this).apply { setImageResource(icon); setColorFilter(T.accent(this@HomeActivity)); scaleType = ImageView.ScaleType.FIT_CENTER; setPadding(dp(15), dp(15), dp(15), dp(15)); layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
       background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(T.chip(this@HomeActivity)) } })
     c.addView(TextView(this).apply { text = label; textSize = 12f; setTextColor(T.text(this@HomeActivity)); gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
     findViewById<LinearLayout>(R.id.chips).addView(c)
   }
   private fun tickMini() { val s = MusicService.instance
     mini.visibility = if (s != null && s.hasMedia) View.VISIBLE else View.GONE
-    if (s != null && s.hasMedia) { miniTitle.text = s.title; miniPlay.text = if (s.playing) "❚❚" else "▶" }
+    if (s != null && s.hasMedia) { miniTitle.text = s.title; miniPlay.setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play) }
     h.postDelayed({ tickMini() }, 500) }
 
   private fun load() {
@@ -128,20 +133,20 @@ class HomeActivity : AppCompatActivity() {
       .putStringArrayListExtra("names", ArrayList(sub.map { it.name })).putExtra("index", i - s))
   }
   private fun themeKey() = "${T.mode(this)}-${prefs.getInt("accent", 0)}-${prefs.getBoolean("cards", true)}"
-  private fun applyTheme() { appliedKey = themeKey(); findViewById<View>(R.id.root).setBackgroundColor(T.bg(this)); title.setTextColor(T.text(this)); findViewById<View>(R.id.nav).setBackgroundColor(T.nav(this))
+  private fun applyTheme() { appliedKey = themeKey(); findViewById<View>(R.id.root).background = T.bgDrawable(this); for (id in intArrayOf(R.id.bAll, R.id.bSearch)) findViewById<ImageView>(id).setColorFilter(T.text(this)); title.setTextColor(T.text(this)); findViewById<View>(R.id.nav).setBackgroundColor(T.nav(this))
     fab.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(T.accent(this@HomeActivity)) } }
   private fun cardAdapter(rows: List<Row>) = object : BaseAdapter() {
     override fun getCount() = rows.size; override fun getItem(i: Int) = rows[i]; override fun getItemId(i: Int) = i.toLong()
     override fun getView(i: Int, v: View?, p: ViewGroup): View {
       val r = rows[i]; val ctx = this@HomeActivity; val acc = T.accent(ctx); val isFolder = r.uri == null
       val card = FrameLayout(ctx).apply { layoutParams = AbsListView.LayoutParams(-1, dp(if (isFolder) 104 else 128)); clipToOutline = true; outlineProvider = ViewOutlineProvider.BACKGROUND
-        background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (isFolder) T.dark(acc, .6f) else T.card(ctx)) } }
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, if (isFolder) intArrayOf(acc, T.dark(acc, .5f)) else intArrayOf(T.card(ctx), T.card(ctx))).apply { cornerRadius = dp(18).toFloat() } }
       if (isFolder) {
-        card.addView(TextView(ctx).apply { text = r.icon; textSize = 34f; setPadding(dp(14), dp(8), 0, 0) })
+        card.addView(ImageView(ctx).apply { setImageResource(R.drawable.ic_folder); setColorFilter(0xFFFFFFFF.toInt()); layoutParams = FrameLayout.LayoutParams(dp(64), dp(64)); setPadding(dp(14), dp(14), dp(10), dp(10)) })
         card.addView(LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(12), dp(12)); layoutParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
           addView(TextView(ctx).apply { text = r.t; textSize = 15f; setTextColor(-1); maxLines = 2; typeface = Typeface.DEFAULT_BOLD }); addView(TextView(ctx).apply { text = r.s; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) }) })
       } else {
-        val ph = TextView(ctx).apply { text = r.icon; textSize = 30f; gravity = Gravity.CENTER; setBackgroundColor(T.chip(ctx)); setTextColor(T.sub(ctx)) }
+        val ph = ImageView(ctx).apply { setImageResource(T.iconFor(r.icon).let { if (it == 0) R.drawable.ic_play else it }); setColorFilter(T.sub(ctx)); scaleType = ImageView.ScaleType.CENTER; setBackgroundColor(T.chip(ctx)) }
         val img = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; tag = r.uri; visibility = View.GONE }
         card.addView(ph, FrameLayout.LayoutParams(-1, -1)); card.addView(img, FrameLayout.LayoutParams(-1, -1))
         card.addView(View(ctx).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xCC000000.toInt())) }, FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM))
@@ -154,7 +159,7 @@ class HomeActivity : AppCompatActivity() {
       return card } }
   private fun render() {
     val hidden = prefs.getStringSet("hidden", emptySet()) ?: emptySet<String>(); val ql = q.lowercase(); val on = T.accent(this@HomeActivity); val off = T.sub(this@HomeActivity)
-    navL.setTextColor(if (tab == 0) on else off); navM.setTextColor(if (tab == 1) on else off)
+    navL.setTextColor(if (tab == 0) on else off); navM.setTextColor(if (tab == 1) on else off); navL.compoundDrawables[1]?.mutate()?.setTint(if (tab == 0) on else off); navM.compoundDrawables[1]?.mutate()?.setTint(if (tab == 1) on else off)
     title.text = if (tab == 1) "Music" else (folder ?: if (flat) "All videos" else "Folders")
     fab.visibility = if (tab == 0 && prefs.getString("last", null) != null) View.VISIBLE else View.GONE
     val rows = mutableListOf<Row>(); val acts = mutableListOf<() -> Unit>()
@@ -174,7 +179,7 @@ class HomeActivity : AppCompatActivity() {
     lv.adapter = object : BaseAdapter() {
       override fun getCount() = rows.size; override fun getItem(i: Int) = rows[i]; override fun getItemId(i: Int) = i.toLong()
       override fun getView(i: Int, v: View?, p: ViewGroup): View { val r = rows[i]; val row = LinearLayout(this@HomeActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(10)) }
-        val th = TextView(this@HomeActivity).apply { text = r.icon; textSize = 30f; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(dp(110), dp(62)); setBackgroundColor(T.chip(this@HomeActivity)) }
+        val th = ImageView(this@HomeActivity).apply { setImageResource(T.iconFor(r.icon).let { if (it == 0) R.drawable.ic_play else it }); setColorFilter(T.sub(this@HomeActivity)); scaleType = ImageView.ScaleType.CENTER; layoutParams = LinearLayout.LayoutParams(dp(110), dp(62)); setBackgroundColor(T.chip(this@HomeActivity)) }
         val img = ImageView(this@HomeActivity).apply { layoutParams = LinearLayout.LayoutParams(dp(110), dp(62)); scaleType = ImageView.ScaleType.CENTER_CROP; tag = r.uri; visibility = View.GONE }
         val fl = FrameLayout(this@HomeActivity); fl.addView(th); fl.addView(img)
         r.uri?.let { u -> ex.execute { val bmp = cache.getOrPut(u) { try { if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(u, Size(240, 136), null) else null } catch (_: Throwable) { null } }
