@@ -72,20 +72,22 @@ class HomeActivity : AppCompatActivity() {
   override fun onBackPressed() { if (folder != null) { folder = null; render() } else if (tab == 1 || flat) { tab = 0; flat = false; render() } else super.onBackPressed() }
 
   private fun share(u: Uri) { try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(contentResolver.getType(u) ?: "*/*").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) } catch (_: Exception) { Toast.makeText(this, "Cannot share this file", Toast.LENGTH_SHORT).show() } }
-  private fun downloadDlg() { val et = EditText(this); et.hint = "Direct link to a video file (.mp4, .mkv)"
+  private fun destDir(n: String): String { val e = n.substringAfterLast('.', "").lowercase()
+    return if (e in listOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma")) Environment.DIRECTORY_MUSIC else if (e in listOf("mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "3gp", "ts", "m4v")) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_DOWNLOADS }
+  private fun downloadDlg() { val et = EditText(this); et.hint = "Direct link to a video or music file (.mp4, .mkv, .mp3)"
     AlertDialog.Builder(this).setTitle("Download from link").setMessage("Only download files you have the right to. Links to YouTube and similar sites are not supported.").setView(et)
       .setPositiveButton("Download") { _, _ -> val url = et.text.toString().trim()
         if (!url.startsWith("http")) { Toast.makeText(this, "Enter a link starting with http", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
         val name = Uri.parse(url).lastPathSegment?.takeIf { it.contains('.') } ?: ("video_" + System.currentTimeMillis() + ".mp4")
-        try { val r = DownloadManager.Request(Uri.parse(url)).setTitle(name).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_MOVIES, "ESDY/$name")
+        try { val r = DownloadManager.Request(Uri.parse(url)).setTitle(name).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(destDir(name), "ESDY/$name")
           (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(r); Toast.makeText(this, "Download started. See the notification.", Toast.LENGTH_LONG).show() } catch (e: Exception) { Toast.makeText(this, "Cannot download this link", Toast.LENGTH_LONG).show() } }
       .setNegativeButton("Cancel", null).show() }
   private fun maybeWelcome() { if (prefs.getBoolean("welcome", false)) return; prefs.edit().putBoolean("welcome", true).apply()
     AlertDialog.Builder(this).setTitle("Welcome to ESDY HQ Player").setMessage(T.TIPS).setPositiveButton("Got it", null).show() }
   private fun openUrl(u0: String) { val u = M3u.fixUrl(u0); if (M3u.isPlaylistUrl(u)) startActivity(Intent(this, IptvActivity::class.java).putExtra("open_url", u)) else startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(u))) }
   private val UT = "com.utorrent.client"
-  private fun torrentDlg() { AlertDialog.Builder(this).setTitle("Torrent download").setItems(arrayOf("Add a magnet link", "Open a .torrent file", "Get uTorrent (Play Store)", "My downloads")) { _, i -> when (i) {
-      0 -> magnetDlg(); 1 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 21); 2 -> getUtorrent()
+  private fun torrentDlg() { AlertDialog.Builder(this).setTitle("Torrent download").setItems(arrayOf("Download inside this app", "Send a magnet link to uTorrent", "Open a .torrent file in uTorrent", "Get uTorrent (Play Store)", "My downloads")) { _, i -> when (i) {
+      0 -> startActivity(Intent(this, TorrentActivity::class.java)); 1 -> magnetDlg(); 2 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 21); 3 -> getUtorrent()
       else -> if (videos.any { it.folder == "Download" }) { tab = 0; flat = false; folder = "Download"; render() } else Toast.makeText(this, "No videos in Download yet. Check Folders.", Toast.LENGTH_LONG).show() } }.show() }
   private fun magnetDlg() { val et = EditText(this); et.hint = "magnet:?xt=urn:btih:..."
     AlertDialog.Builder(this).setTitle("Add a magnet link").setMessage("Opens uTorrent to download. Only download files you have the right to.").setView(et)
