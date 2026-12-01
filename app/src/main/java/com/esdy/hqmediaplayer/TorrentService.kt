@@ -23,7 +23,7 @@ class TorrentService : Service() {
     private const val CH = "esdy_torrent"
     fun start(c: Context) { val i = Intent(c, TorrentService::class.java); if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) }
   }
-  val handles = ArrayList<TorrentHandle>(); lateinit var saveDir: File; @Volatile var ready = false
+  val handles = ArrayList<TorrentHandle>(); lateinit var saveDir: File; @Volatile var ready = false; @Volatile var lastError = ""
   private val session = SessionManager(); private val h = Handler(Looper.getMainLooper())
   override fun onBind(i: Intent?): IBinder? = null
   override fun onCreate() { super.onCreate(); instance = this; saveDir = File(getExternalFilesDir(null) ?: filesDir, "Torrents").apply { mkdirs() }
@@ -33,11 +33,11 @@ class TorrentService : Service() {
       session.addListener(object : AlertListener {
         override fun types(): IntArray? = null
         override fun alert(alert: Alert<*>) { if (alert.type() == AlertType.ADD_TORRENT) { val hd = (alert as AddTorrentAlert).handle(); synchronized(handles) { handles.add(hd) }; hd.resume() } } })
-      session.start(); ready = true } catch (e: Throwable) { ready = false } }.start()
+      session.start(); ready = true } catch (e: Throwable) { ready = false; lastError = "Torrent engine failed to start: $e" } }.start()
     h.postDelayed(tick, 2000) }
   override fun onStartCommand(i: Intent?, f: Int, id: Int): Int { if (i?.action == "stop") stopSelf(); return START_NOT_STICKY }
-  fun addMagnet(m: String) { Thread { try { session.download(m, saveDir, TorrentFlags.AUTO_MANAGED) } catch (e: Throwable) {} }.start() }
-  fun addFile(f: File) { Thread { try { session.download(TorrentInfo(f), saveDir) } catch (e: Throwable) {} }.start() }
+  fun addMagnet(m: String) { Thread { try { session.download(m, saveDir, TorrentFlags.AUTO_MANAGED) } catch (e: Throwable) { lastError = "Could not add the link: $e" } }.start() }
+  fun addFile(f: File) { Thread { try { session.download(TorrentInfo(f), saveDir) } catch (e: Throwable) { lastError = "Could not add the file: $e" } }.start() }
   fun remove(hd: TorrentHandle, files: Boolean) { Thread { try { if (files) session.remove(hd, SessionHandle.DELETE_FILES) else session.remove(hd) } catch (e: Throwable) {}; synchronized(handles) { handles.remove(hd) } }.start() }
   private val tick = object : Runnable { override fun run() { var rate = 0; var n = 0
     synchronized(handles) { for (x in handles) { try { val s = x.status(); rate += s.downloadRate(); if (!s.isFinished) n++ } catch (_: Throwable) {} } }

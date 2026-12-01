@@ -58,18 +58,22 @@ class TorrentActivity : AppCompatActivity() {
   private fun importTorrent(u: Uri) { try { val f = File(cacheDir, "t_" + System.currentTimeMillis() + ".torrent"); contentResolver.openInputStream(u)!!.use { inp -> f.outputStream().use { inp.copyTo(it) } }
     withService { it.addFile(f) }; Toast.makeText(this, "Torrent added", Toast.LENGTH_SHORT).show() } catch (e: Exception) { Toast.makeText(this, "Cannot read this .torrent file", Toast.LENGTH_LONG).show() } }
   override fun onActivityResult(r: Int, c: Int, d: Intent?) { val u = d?.data ?: return; if (r == 31) importTorrent(u) }
-  private fun magnetDlg() { val et = EditText(this); et.hint = "magnet:?xt=urn:btih:..."
+  private fun magnetDlg() { val et = EditText(this); et.hint = "magnet link or link to a .torrent file"
     AlertDialog.Builder(this).setTitle("Add a magnet link").setMessage("Only download files you have the right to.").setView(et)
-      .setPositiveButton("Download") { _, _ -> val m = et.text.toString().trim(); if (m.startsWith("magnet:")) { withService { it.addMagnet(m) } } else Toast.makeText(this, "Paste a link that starts with magnet:", Toast.LENGTH_LONG).show() }.setNegativeButton("Cancel", null).show() }
+      .setPositiveButton("Download") { _, _ -> val m = et.text.toString().trim(); if (m.startsWith("magnet:")) { withService { it.addMagnet(m) }; Toast.makeText(this, "Link added", Toast.LENGTH_SHORT).show() } else if (m.startsWith("http")) fetchTorrent(m) else Toast.makeText(this, "Paste a magnet link or a link to a .torrent file", Toast.LENGTH_LONG).show() }.setNegativeButton("Cancel", null).show() }
 
+  private fun fetchTorrent(url: String) { Toast.makeText(this, "Fetching the .torrent file…", Toast.LENGTH_SHORT).show()
+    Thread { try { val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection; c.connectTimeout = 15000; c.readTimeout = 30000; c.instanceFollowRedirects = true
+      val f = File(cacheDir, "t_" + System.currentTimeMillis() + ".torrent"); c.inputStream.use { inp -> f.outputStream().use { inp.copyTo(it) } }
+      runOnUiThread { withService { it.addFile(f) }; Toast.makeText(this, "Torrent added", Toast.LENGTH_SHORT).show() } } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Could not download that link", Toast.LENGTH_LONG).show() } } }.start() }
   private fun refresh() { val s = TorrentService.instance
     if (s != null && s.ready && pending.isNotEmpty()) { val l = pending.toList(); pending.clear(); l.forEach { it(s) } }
     val list = ArrayList<Row>()
     if (s != null) synchronized(s.handles) { for (x in s.handles) { try { val st = x.status(); val nm = st.name().ifEmpty { "Fetching metadata…" }; val pct = (st.progress() * 1000).toInt()
       val state = if (st.isFinished) "finished" else st.state().toString().lowercase().replace('_', ' ')
-      list.add(Row(x, nm, pct, "${pct / 10}%  ·  ↓ ${st.downloadRate() / 1024} KB/s  ·  $state", st.isFinished)) } catch (_: Throwable) {} } }
+      list.add(Row(x, nm, pct, "${pct / 10}%  ·  ↓ ${st.downloadRate() / 1024} KB/s  ·  ${st.numPeers()} peers  ·  $state", st.isFinished)) } catch (_: Throwable) {} } }
     rows = list; adapter.notifyDataSetChanged()
-    info.text = if (list.isEmpty()) "No torrents yet. Add a magnet link or a .torrent file. Files are saved inside the app. When one finishes, open Files to play it or save it to your Movies or Music folder." else "${list.size} torrent(s). Tap one for options." }
+    info.text = if (list.isEmpty()) "No torrents yet. Add a magnet link or a .torrent file. Files are saved inside the app. When one finishes, open Files to play it or save it to your Movies or Music folder." else "${list.size} torrent(s). Tap one for options."; s?.lastError?.takeIf { it.isNotEmpty() }?.let { info.text = it } }
   private fun filesDlg(r: Row) { val s = TorrentService.instance ?: return; val ti = try { r.hd.torrentFile() } catch (_: Throwable) { null }
     if (ti == null) { Toast.makeText(this, "Still fetching the file list…", Toast.LENGTH_SHORT).show(); return }
     val fs = ti.files(); val n = fs.numFiles(); val labels = (0 until n).map { fs.filePath(it).substringAfterLast('/') + "  (" + size(fs.fileSize(it)) + ")" }

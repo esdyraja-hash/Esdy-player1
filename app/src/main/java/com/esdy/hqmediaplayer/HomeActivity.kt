@@ -93,9 +93,9 @@ class HomeActivity : AppCompatActivity() {
     AlertDialog.Builder(this).setTitle("Add a magnet link").setMessage("Opens uTorrent to download. Only download files you have the right to.").setView(et)
       .setPositiveButton("Open in uTorrent") { _, _ -> val m = et.text.toString().trim(); if (!m.startsWith("magnet:")) Toast.makeText(this, "Paste a link that starts with magnet:", Toast.LENGTH_LONG).show() else sendToTorrent(Intent(Intent.ACTION_VIEW, Uri.parse(m))) }
       .setNegativeButton("Cancel", null).show() }
-  private fun sendToTorrent(i: Intent) { try { startActivity(Intent(i).setPackage(UT)) } catch (e: Exception) {
-      AlertDialog.Builder(this).setTitle("uTorrent is not installed").setMessage("Install uTorrent from the Play Store, or use another torrent app you already have.")
-        .setPositiveButton("Get uTorrent") { _, _ -> getUtorrent() }.setNeutralButton("Other app") { _, _ -> try { startActivity(i) } catch (x: Exception) { Toast.makeText(this, "No torrent app found.", Toast.LENGTH_LONG).show() } }.setNegativeButton("Cancel", null).show() } }
+  private fun sendToTorrent(i: Intent) { try { startActivity(Intent(i).setPackage(UT)) } catch (e: Exception) { try { startActivity(i) } catch (x: Exception) {
+      AlertDialog.Builder(this).setTitle("No torrent app found").setMessage("Install uTorrent from the Play Store, or use the built-in downloader (Torrent, then Download inside this app).")
+        .setPositiveButton("Get uTorrent") { _, _ -> getUtorrent() }.setNegativeButton("Cancel", null).show() } } }
   private fun getUtorrent() { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + UT))) } catch (e: Exception) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + UT))) } catch (x: Exception) { Toast.makeText(this, "Cannot open the store.", Toast.LENGTH_LONG).show() } } }
   private fun recentDlg() { val r = Recent.list(this); if (r.isEmpty()) { Toast.makeText(this, "Nothing played yet", Toast.LENGTH_SHORT).show(); return }
     AlertDialog.Builder(this).setTitle("Recently played").setItems(r.map { it.second }.toTypedArray()) { _, i -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(r[i].first))) }.show() }
