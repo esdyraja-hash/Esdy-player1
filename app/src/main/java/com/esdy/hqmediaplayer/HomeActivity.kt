@@ -53,7 +53,7 @@ class HomeActivity : AppCompatActivity() {
     chip(R.drawable.ic_globe, "Network") { val et = EditText(this); et.hint = "https://…/video.mkv"
       AlertDialog.Builder(this).setTitle("Play network stream").setView(et).setPositiveButton("Play") { _, _ -> openUrl(et.text.toString().trim()) }.show() }
     chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Download") { downloadDlg() }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
-    gate { start() }; maybeWelcome()
+    gate { start() }; maybeWelcome(); showCrash()
   }
   private fun gate(f: () -> Unit) { val pin = prefs.getString("pin", null); if (pin == null || unlocked) { f(); return }
     val et = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD; hint = "PIN" }
@@ -82,6 +82,9 @@ class HomeActivity : AppCompatActivity() {
         try { val r = DownloadManager.Request(Uri.parse(url)).setTitle(name).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(destDir(name), "ESDY/$name")
           (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(r); Toast.makeText(this, "Download started. See the notification.", Toast.LENGTH_LONG).show() } catch (e: Exception) { Toast.makeText(this, "Cannot download this link", Toast.LENGTH_LONG).show() } }
       .setNegativeButton("Cancel", null).show() }
+  private fun showCrash() { val f = java.io.File(filesDir, "crash.txt"); if (!f.exists()) return
+    val t = try { f.readText() } catch (e: Exception) { "" }; f.delete(); if (t.isBlank()) return
+    AlertDialog.Builder(this).setTitle("The app closed last time").setMessage("Please send a screenshot of this message:\n\n" + t.take(1400)).setPositiveButton("Close", null).show() }
   private fun maybeWelcome() { if (prefs.getBoolean("welcome", false)) return; prefs.edit().putBoolean("welcome", true).apply()
     AlertDialog.Builder(this).setTitle("Welcome to ESDY HQ Player").setMessage(T.TIPS).setPositiveButton("Got it", null).show() }
   private fun openUrl(u0: String) { val u = M3u.fixUrl(u0); if (M3u.isPlaylistUrl(u)) startActivity(Intent(this, IptvActivity::class.java).putExtra("open_url", u)) else startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(u))) }
