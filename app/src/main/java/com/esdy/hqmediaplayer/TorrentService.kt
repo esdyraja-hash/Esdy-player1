@@ -37,7 +37,8 @@ class TorrentService : Service() {
       ss.start(); ready = true } catch (e: Throwable) { ready = false; lastError = "Torrent engine failed to start: $e" } }.start()
     h.postDelayed(tick, 2000) }
   override fun onStartCommand(i: Intent?, f: Int, id: Int): Int { if (i?.action == "stop") stopSelf(); return START_NOT_STICKY }
-  fun addMagnet(m: String) { Thread { try { session?.download(m, saveDir, TorrentFlags.AUTO_MANAGED) } catch (e: Throwable) { lastError = "Could not add the link: $e" } }.start() }
+  private val trackers = "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce"
+  fun addMagnet(m: String) { val mm = if (m.contains("tr=")) m else m + trackers; Thread { try { session?.download(mm, saveDir, TorrentFlags.AUTO_MANAGED) } catch (e: Throwable) { lastError = "Could not add the link: $e" } }.start() }
   fun addFile(f: File) { Thread { try { session?.download(TorrentInfo(f), saveDir) } catch (e: Throwable) { lastError = "Could not add the file: $e" } }.start() }
   fun remove(hd: TorrentHandle, files: Boolean) { Thread { try { if (files) session?.remove(hd, SessionHandle.DELETE_FILES) else session?.remove(hd) } catch (e: Throwable) {}; synchronized(handles) { handles.remove(hd) } }.start() }
   private val tick = object : Runnable { override fun run() { var rate = 0; var n = 0

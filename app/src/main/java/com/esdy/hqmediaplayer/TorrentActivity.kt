@@ -73,7 +73,7 @@ class TorrentActivity : AppCompatActivity() {
       val state = if (st.isFinished) "finished" else st.state().toString().lowercase().replace('_', ' ')
       list.add(Row(x, nm, pct, "${pct / 10}%  ·  ↓ ${st.downloadRate() / 1024} KB/s  ·  ${st.numPeers()} peers  ·  $state", st.isFinished)) } catch (_: Throwable) {} } }
     rows = list; adapter.notifyDataSetChanged()
-    info.text = if (list.isEmpty()) "No torrents yet. Add a magnet link or a .torrent file. Files are saved inside the app. When one finishes, open Files to play it or save it to your Movies or Music folder." else "${list.size} torrent(s). Tap one for options."; s?.lastError?.takeIf { it.isNotEmpty() }?.let { info.text = it } }
+    info.text = (if (s == null) "Engine: starting…\n" else if (s.ready) "Engine: running\n" else "Engine: starting…\n") + if (list.isEmpty()) "No torrents yet. Add a magnet link or a .torrent file. Files are saved inside the app. When one finishes, open Files to play it or save it to your Movies or Music folder." else "${list.size} torrent(s). Tap one for options."; s?.lastError?.takeIf { it.isNotEmpty() }?.let { info.text = it } }
   private fun filesDlg(r: Row) { val s = TorrentService.instance ?: return; val ti = try { r.hd.torrentFile() } catch (_: Throwable) { null }
     if (ti == null) { Toast.makeText(this, "Still fetching the file list…", Toast.LENGTH_SHORT).show(); return }
     val fs = ti.files(); val n = fs.numFiles(); val labels = (0 until n).map { fs.filePath(it).substringAfterLast('/') + "  (" + size(fs.fileSize(it)) + ")" }
