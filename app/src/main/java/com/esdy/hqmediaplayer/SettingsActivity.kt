@@ -22,20 +22,24 @@ class SettingsActivity : AppCompatActivity() {
     val head = TextView(this).apply { text = "←   Settings"; textSize = 22f; setTextColor(T.text(this@SettingsActivity)); setPadding(dp(18), dp(12), dp(18), dp(12)); setOnClickListener { finish() } }; box.addView(head)
     sec("Appearance")
     row("Theme", T.THEME_N[T.mode(this)]) { AlertDialog.Builder(this).setTitle("Theme").setSingleChoiceItems(T.THEME_N.toTypedArray(), T.mode(this)) { d, w -> prefs.edit().putInt("theme", w).apply(); d.dismiss(); recreate() }.show() }
-    row("Accent colour", T.ACCENT_N[prefs.getInt("accent", 0).coerceIn(0, 7)]) { AlertDialog.Builder(this).setTitle("Accent colour").setSingleChoiceItems(T.ACCENT_N.toTypedArray(), prefs.getInt("accent", 0)) { d, w -> prefs.edit().putInt("accent", w).apply(); d.dismiss(); recreate() }.show() }
+    row("Accent colour", T.ACCENT_N[prefs.getInt("accent", 0).coerceIn(0, T.ACCENT_N.size - 1)]) { AlertDialog.Builder(this).setTitle("Accent colour").setSingleChoiceItems(T.ACCENT_N.toTypedArray(), prefs.getInt("accent", 0)) { d, w -> prefs.edit().putInt("accent", w).apply(); d.dismiss(); recreate() }.show() }
     sw("Big cards on home", "Show folders and videos as large cards", "cards")
+    row("Background style", T.BG_N[prefs.getInt("bgstyle", 0).coerceIn(0, 2)]) { pickPref("Background style", T.BG_N, "bgstyle") }
+    row("Video controls style", T.PSTYLE_N[prefs.getInt("pstyle", 0).coerceIn(0, 2)]) { pickPref("Video controls style", T.PSTYLE_N, "pstyle") }
+    row("Music player background", T.MBG_N[prefs.getInt("mbg", 0).coerceIn(0, 5)]) { pickPref("Music player background", T.MBG_N, "mbg") }
     sec("General"); sw("Resume where you left off", "Continue a video from its last position", "resume"); sw("Keep screen on while playing", "Stops the screen from sleeping", "keep_on"); sw("Picture-in-picture when leaving a video", "A small window keeps playing when you press Home", "auto_pip"); sw("Keep music playing when app is closed", "Off: music stops when you swipe the app away", "music_bg", false)
     sec("Gestures"); sw("Swipe to seek", "Swipe left or right on the video", "g_seek"); sw("Brightness swipe", "Swipe up or down on the left side", "g_br"); sw("Volume swipe", "Swipe up or down on the right side", "g_vol")
     sw("Double-tap to skip", "Double-tap the left or right side", "g_dbl"); sw("Pinch to zoom", "Pinch with two fingers", "g_zoom"); sw("Press and hold for 2x speed", "Hold your finger on the video", "g_long")
     row("Skip step", "${prefs.getInt("seek_step", 10)} seconds") { AlertDialog.Builder(this).setTitle("Skip step").setItems(arrayOf("5 seconds", "10 seconds", "20 seconds", "30 seconds")) { _, w -> prefs.edit().putInt("seek_step", intArrayOf(5, 10, 20, 30)[w]).apply(); build() }.show() }
     sec("Privacy"); row("App lock PIN", if (prefs.getString("pin", null) == null) "Off" else "On") { pinDlg() }
     val hid = prefs.getStringSet("hidden", emptySet()) ?: emptySet<String>(); row("Hidden folders", "${hid.size} hidden") { hideDlg() }
-    sec("Help"); row("Help and tips", "How to use the player") { AlertDialog.Builder(this).setTitle("Tips").setMessage(T.TIPS).setPositiveButton("Close", null).show() }
+    sec("Help"); row("Check online features", "Test internet, downloads and the torrent engine") { startActivity(android.content.Intent(this, DiagActivity::class.java)) }; row("Help and tips", "How to use the player") { AlertDialog.Builder(this).setTitle("Tips").setMessage(T.TIPS).setPositiveButton("Close", null).show() }
     sec("About"); row("ESDY HQ Media Player", "Version 3.0") {}
     row("Open-source licences", "Libraries used in this app") { AlertDialog.Builder(this).setTitle("Open-source licences").setMessage(T.LICENSES).setPositiveButton("Close", null).show() }
   }
   private fun cardBg() = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(T.card(this@SettingsActivity)) }
   private fun lp() = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(3), dp(12), dp(3)) }
+  private fun pickPref(title: String, names: List<String>, key: String) { AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names.toTypedArray(), prefs.getInt(key, 0)) { d, w -> prefs.edit().putInt(key, w).apply(); d.dismiss(); recreate() }.show() }
   private fun sec(t: String) { box.addView(TextView(this).apply { text = t; textSize = 13f; setTextColor(T.accent(this@SettingsActivity)); setPadding(dp(18), dp(20), dp(18), dp(4)) }) }
   private fun row(t: String, s: String, f: () -> Unit) {
     val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(12), dp(18), dp(12)); background = cardBg(); setOnClickListener { f() } }

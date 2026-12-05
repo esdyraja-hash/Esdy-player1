@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <queries>
     <package android:name="com.utorrent.client"/>
+    <package android:name="com.android.providers.downloads"/>
     <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="magnet"/></intent>
   </queries>
   <uses-permission android:name="android.permission.INTERNET"/>
@@ -19,6 +20,7 @@
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="magnet"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="application/x-bittorrent"/></intent-filter>
     </activity>
+    <activity android:name=".DiagActivity" android:exported="false"/>
     <activity android:name=".IptvActivity" android:exported="false"/>
     <activity android:name=".NetworkActivity" android:exported="false"/>
     <activity android:name=".SettingsActivity" android:exported="false"/>

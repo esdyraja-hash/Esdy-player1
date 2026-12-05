@@ -3,8 +3,8 @@ package com.esdy.hqmediaplayer
 import android.content.Context
 
 object T {
-  val ACCENTS = intArrayOf(0xFF2F6BEB.toInt(), 0xFF1FB5AD.toInt(), 0xFF2E9E57.toInt(), 0xFFF28C28.toInt(), 0xFFE0402B.toInt(), 0xFFE0449B.toInt(), 0xFF8E5CF0.toInt(), 0xFFE8B923.toInt())
-  val ACCENT_N = listOf("Blue", "Teal", "Green", "Orange", "Red", "Pink", "Purple", "Yellow")
+  val ACCENTS = intArrayOf(0xFF2F6BEB.toInt(), 0xFF1FB5AD.toInt(), 0xFF2E9E57.toInt(), 0xFFF28C28.toInt(), 0xFFE0402B.toInt(), 0xFFE0449B.toInt(), 0xFF8E5CF0.toInt(), 0xFFE8B923.toInt(), 0xFF00B8D4.toInt(), 0xFF8BC34A.toInt(), 0xFFD32F2F.toInt(), 0xFF3F51B5.toInt())
+  val ACCENT_N = listOf("Blue", "Teal", "Green", "Orange", "Red", "Pink", "Purple", "Yellow", "Cyan", "Lime", "Crimson", "Indigo")
   val THEME_N = listOf("Light", "Dark", "AMOLED black")
   private fun p(c: Context) = c.getSharedPreferences("esdy", 0)
   fun mode(c: Context) = p(c).getInt("theme", 0).coerceIn(0, 2)
@@ -17,9 +17,13 @@ object T {
   fun text(c: Context) = pick(c, 0xFF1B1F3B, 0xFFF1F3F8, 0xFFF1F3F8)
   fun sub(c: Context) = pick(c, 0xFF7A8094, 0xFF9AA0B2, 0xFF8E93A3)
   val LICENSES = "This app uses open-source software:\n\n• The audio and video engine (LibVLC), under the GNU LGPL v2.1 or later.\n• Google ML Kit translation, under Google's terms.\n• AndroidX libraries, under the Apache 2.0 licence.\n• Icon shapes based on Material icons, under the Apache 2.0 licence.\n\nFull licence texts and source code are available from each project's website."
+  val BG_N = listOf("Soft gradient", "Plain", "Vivid gradient"); val PSTYLE_N = listOf("Gradient bars", "Glass", "Solid dark"); val MBG_N = listOf("Accent gradient", "Album colours", "Sunset", "Ocean", "Dark", "AMOLED black")
   val TIPS = "• Swipe left or right on a video to seek. Swipe the left side for brightness and the right side for volume.\n\n• Double-tap the left or right side to skip. Double-tap the middle to pause.\n\n• Press and hold for 2x speed. Pinch to zoom.\n\n• No picture? Tap HW at the top and try SW.\n\n• CC, then Learning mode: load subtitles and tap words to translate.\n\n• Tap the cast icon to play on a TV.\n\n• Long-press a video or song to share it.\n\n• Music: tap the ⋮ menu to change the cassette skin or add to a playlist.\n\n• Settings: themes, gestures, PIN lock and hidden folders."
   fun mix(a: Int, b: Int, f: Float): Int { val r = (((a shr 16) and 0xFF) * f + ((b shr 16) and 0xFF) * (1 - f)).toInt(); val g = (((a shr 8) and 0xFF) * f + ((b shr 8) and 0xFF) * (1 - f)).toInt(); val bl = ((a and 0xFF) * f + (b and 0xFF) * (1 - f)).toInt(); return (0xFF shl 24) or (r shl 16) or (g shl 8) or bl }
-  fun bgDrawable(c: Context): android.graphics.drawable.Drawable = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(mix(accent(c), bg(c), if (mode(c) == 0) .16f else .22f), bg(c), bg(c)))
+  fun bgDrawable(c: Context): android.graphics.drawable.Drawable { val st = p(c).getInt("bgstyle", 0); val b = bg(c); val a = accent(c)
+    return when (st) { 1 -> android.graphics.drawable.ColorDrawable(b)
+      2 -> android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(mix(a, b, .5f), mix(a, b, .18f), b))
+      else -> android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(mix(a, b, if (mode(c) == 0) .16f else .22f), b, b)) } }
   fun iconFor(e: String): Int = when (e) { "📁", "📂" -> R.drawable.ic_folder; "▶", "🎬" -> R.drawable.ic_play; "🎵" -> R.drawable.ic_music; "♥" -> R.drawable.ic_fav_on; "📋", "☰▶" -> R.drawable.ic_queue; "⇅" -> R.drawable.ic_sort
     "＋" -> R.drawable.ic_add; "🔍" -> R.drawable.ic_search; "🖧" -> R.drawable.ic_lan; "★" -> R.drawable.ic_star; "🗑" -> R.drawable.ic_delete; "⚙" -> R.drawable.ic_settings; "🎓" -> R.drawable.ic_cc; "🔖" -> R.drawable.ic_bookmark
     "☰" -> R.drawable.ic_info; "➦" -> R.drawable.ic_share; "⟲" -> R.drawable.ic_rotate; "✎" -> R.drawable.ic_edit; "▣" -> R.drawable.ic_aspect; "📱" -> R.drawable.ic_home; "📺" -> R.drawable.ic_tv; else -> 0 }

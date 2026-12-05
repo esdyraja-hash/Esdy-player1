@@ -86,7 +86,7 @@ class PlayerActivity : AppCompatActivity() {
     b(R.id.bAr) { aspI = (aspI + 1) % scales.size; mp.videoScale = scales[aspI]; hud(scaleNames[aspI]) }; b(R.id.bPip) { pip() }
     b(R.id.bCast) { castP() }; b(R.id.bAud) { audioP() }; b(R.id.bSub) { subP() }; b(R.id.bDec) { decoderDlg() }; b(R.id.bMore) { moreP() }
     seek.setOnSeekBarChangeListener(onSeek { p, user -> if (user && mp.length > 0) mp.time = mp.length * p / 1000 })
-    video.setOnTouchListener { _, e -> gesture(e); true }; renderQA(); load(idx); tick(); subTick()
+    video.setOnTouchListener { _, e -> gesture(e); true }; applyPlayerStyle(); renderQA(); load(idx); tick(); subTick()
   }
   // ---------- casting (Chromecast and other renderers found by the media engine)
   private val renderers = ArrayList<RendererItem>(); private val discoverers = ArrayList<RendererDiscoverer>()
@@ -166,6 +166,10 @@ class PlayerActivity : AppCompatActivity() {
   private fun fmt(ms: Long) = if (ms >= 3600000) "%d:%02d:%02d".format(ms / 3600000, ms / 60000 % 60, ms / 1000 % 60) else "%02d:%02d".format(ms / 60000, ms / 1000 % 60)
   private fun hud(t: String) { hud.text = t; hud.visibility = View.VISIBLE; h.removeCallbacks(hideHud); h.postDelayed(hideHud, 800) }
   private fun showUi(on: Boolean) { if (::subBox.isInitialized) { (subBox.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp(if (on) 124 else 28); subBox.requestLayout() }; uiOn = on; val v = if (on) View.VISIBLE else View.GONE; top.visibility = v; bottom.visibility = v }
+  private fun applyPlayerStyle() { when (prefs.getInt("pstyle", 0)) {
+    1 -> for (v in listOf(top, bottom)) { v.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0x66101216); setStroke(dp(1), 0x55FFFFFF) }
+      (v.layoutParams as FrameLayout.LayoutParams).setMargins(dp(10), dp(6), dp(10), dp(6)) }
+    2 -> { top.setBackgroundColor(0xE6101216.toInt()); bottom.setBackgroundColor(0xE6101216.toInt()) } } }
   private fun gp(k: String) = prefs.getBoolean(k, true)
   private fun wake() { if (locked) return; showUi(true); h.removeCallbacks(hideUi); h.postDelayed(hideUi, 4000) }
 

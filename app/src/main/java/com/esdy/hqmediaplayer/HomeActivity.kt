@@ -64,7 +64,7 @@ class HomeActivity : AppCompatActivity() {
     if (perms.all { checkSelfPermission(it) == 0 }) load() else requestPermissions(perms, 2)
   }
   override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { load() }
-  override fun onResume() { super.onResume(); if (themeKey() != appliedKey) { recreate(); return }; render(); tickMini() }
+  override fun onResume() { super.onResume(); if (themeKey() != appliedKey) { recreate(); return }; load(); tickMini() }
   override fun onPause() { super.onPause(); h.removeCallbacksAndMessages(null) }
   override fun onActivityResult(r: Int, c: Int, d: Intent?) { val u = d?.data ?: return
     if (r == 21) { sendToTorrent(Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/x-bittorrent").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); return }
@@ -137,7 +137,7 @@ class HomeActivity : AppCompatActivity() {
     startActivity(Intent(this, PlayerActivity::class.java).setData(list[i].uri).putStringArrayListExtra("uris", ArrayList(sub.map { it.uri.toString() }))
       .putStringArrayListExtra("names", ArrayList(sub.map { it.name })).putExtra("index", i - s))
   }
-  private fun themeKey() = "${T.mode(this)}-${prefs.getInt("accent", 0)}-${prefs.getBoolean("cards", true)}"
+  private fun themeKey() = "${T.mode(this)}-${prefs.getInt("accent", 0)}-${prefs.getBoolean("cards", true)}-${prefs.getInt("bgstyle", 0)}"
   private fun applyTheme() { appliedKey = themeKey(); findViewById<View>(R.id.root).background = T.bgDrawable(this); for (id in intArrayOf(R.id.bAll, R.id.bSearch)) findViewById<ImageView>(id).setColorFilter(T.text(this)); title.setTextColor(T.text(this)); findViewById<View>(R.id.nav).setBackgroundColor(T.nav(this))
     fab.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(T.accent(this@HomeActivity)) } }
   private fun cardAdapter(rows: List<Row>) = object : BaseAdapter() {

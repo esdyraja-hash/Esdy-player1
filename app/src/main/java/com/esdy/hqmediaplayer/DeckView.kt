@@ -5,8 +5,8 @@ import android.graphics.*
 import android.view.View
 
 class DeckView(c: Context) : View(c) {
-  companion object { val NAMES = listOf("Classic black", "Ocean blue", "Gold rush", "Forest", "Ruby", "Violet", "Ivory", "Teal", "Sunset", "Rose", "Chrome", "Vintage cream", "Midnight gold", "Neon", "Rose gold", "Mint") }
-  var mode = 0; var finish = 0; var art: Bitmap? = null; var spinning = false; var artist = ""; var title = ""; var skin = 0; var progress = 0f
+  companion object { val DESIGNS = listOf("Classic", "Glass", "Retro stripes", "Chrome", "Neon", "Mixtape"); val NAMES = listOf("Classic black", "Ocean blue", "Gold rush", "Forest", "Ruby", "Violet", "Ivory", "Teal", "Sunset", "Rose", "Chrome", "Vintage cream", "Midnight gold", "Neon", "Rose gold", "Mint") }
+  var mode = 0; var finish = 0; var design = 0; var art: Bitmap? = null; var spinning = false; var artist = ""; var title = ""; var skin = 0; var progress = 0f
   private var angle = 0f; private var angL = 0f; private var angR = 0f; private var arm = -14f; private val p = Paint(Paint.ANTI_ALIAS_FLAG)
   // 8 cassette skins: shell, label, stripe, label text
   private val SH = intArrayOf(0xFF1F2126.toInt(), 0xFF1B2A4A.toInt(), 0xFF3B2F1B.toInt(), 0xFF16301F.toInt(), 0xFF4A1414.toInt(), 0xFF2B1B45.toInt(), 0xFFE6E8EC.toInt(), 0xFF10373A.toInt()) + intArrayOf(0xFF4A2410.toInt(), 0xFF4A1A2E.toInt(), 0xFFB9BEC7.toInt(), 0xFFE8DDBF.toInt(), 0xFF0E0F14.toInt(), 0xFF101418.toInt(), 0xFF5A3A3A.toInt(), 0xFF1E3B33.toInt())
@@ -37,7 +37,7 @@ class DeckView(c: Context) : View(c) {
     return (0xFF shl 24) or ((r + ((255 - r) * f).toInt()) shl 16) or ((g + ((255 - g) * f).toInt()) shl 8) or (b + ((255 - b) * f).toInt()) }
   private fun dim(c: Int): Int { val r = ((c shr 16) and 0xFF) * 7 / 10; val g = ((c shr 8) and 0xFF) * 7 / 10; val b = (c and 0xFF) * 7 / 10; return (0xFF shl 24) or (r shl 16) or (g shl 8) or b }
   private fun fit(s: String, maxW: Float): String { var t = s; while (t.length > 1 && p.measureText(t) > maxW) t = t.dropLast(1); return if (t.length < s.length) t.trimEnd() + "…" else t }
-  private fun cassette(cv: Canvas) {
+  private fun classic(cv: Canvas) {
     val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val bw = w * 0.92f; val bh = bw * 0.64f; val l = cx - bw / 2; val t = (h - bh) / 2; val k = ((skin % 16) + 16) % 16
     fun X(f: Float) = l + bw * f
     fun Y(f: Float) = t + bw * f
@@ -78,4 +78,118 @@ class DeckView(c: Context) : View(c) {
     p.style = Paint.Style.STROKE; p.strokeWidth = r * 0.2f; p.color = 0xFFE8E8EC.toInt(); p.strokeCap = Paint.Cap.BUTT
     for (i in 0 until 6) { val a = Math.toRadians((ang + i * 60).toDouble()); val c = Math.cos(a).toFloat(); val s = Math.sin(a).toFloat(); cv.drawLine(x + r * 0.7f * c, y + r * 0.7f * s, x + r * 0.34f * c, y + r * 0.34f * s, p) }
   }
+
+  private fun cassette(cv: Canvas) { when (design) { 1 -> glass(cv); 2 -> retro(cv); 3 -> chrome(cv); 4 -> neon(cv); 5 -> mixtape(cv); else -> classic(cv) } }
+  private fun text(cv: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, tf: Typeface, maxW: Float = 0f, align: Paint.Align = Paint.Align.CENTER) {
+    p.style = Paint.Style.FILL; p.shader = null; p.color = color; p.textSize = size; p.typeface = tf; p.textAlign = align; cv.drawText(if (maxW > 0f) fit(s, maxW) else s, x, y, p) }
+  private fun hub2(cv: Canvas, x: Float, y: Float, r: Float, ang: Float, col: Int) {
+    p.style = Paint.Style.FILL; p.color = col; cv.drawCircle(x, y, r, p); p.color = 0xFF0D0F12.toInt(); cv.drawCircle(x, y, r * 0.68f, p)
+    p.style = Paint.Style.STROKE; p.strokeWidth = r * 0.2f; p.color = col; p.strokeCap = Paint.Cap.BUTT
+    for (i in 0 until 6) { val a = Math.toRadians((ang + i * 60).toDouble()); val c = Math.cos(a).toFloat(); val s = Math.sin(a).toFloat(); cv.drawLine(x + r * 0.7f * c, y + r * 0.7f * s, x + r * 0.34f * c, y + r * 0.34f * s, p) } }
+  private fun rolls(cv: Canvas, win: RectF, xL: Float, xR: Float, wy: Float, bw: Float, tape: Int, hub: Int) {
+    cv.save(); val wp = Path(); wp.addRoundRect(win, win.height() / 2, win.height() / 2, Path.Direction.CW); cv.clipPath(wp)
+    p.style = Paint.Style.FILL; p.color = tape; cv.drawCircle(xL, wy, rl() * bw, p); cv.drawCircle(xR, wy, rr() * bw, p)
+    p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = 0x22FFFFFF; cv.drawCircle(xL, wy, rl() * bw, p); cv.drawCircle(xR, wy, rr() * bw, p)
+    hub2(cv, xL, wy, bw * 0.055f, angL, hub); hub2(cv, xR, wy, bw * 0.055f, angR, hub); cv.restore() }
+  private fun bottom(cv: Canvas, l: Float, t: Float, bw: Float, bh: Float, color: Int, xL: Float, topY: Float) {
+    val xR = 2 * (l + bw / 2) - xL; val tz = Path(); tz.moveTo(l + bw * .11f, topY); tz.lineTo(l + bw * .89f, topY); tz.lineTo(l + bw * .81f, t + bh); tz.lineTo(l + bw * .19f, t + bh); tz.close()
+    p.style = Paint.Style.FILL; p.color = color; cv.drawPath(tz, p)
+    val py = t + bw * .585f; p.style = Paint.Style.STROKE; p.strokeWidth = bw * .008f; p.color = 0xFF5A4030.toInt(); p.strokeCap = Paint.Cap.ROUND
+    cv.drawLine(xL, topY, l + bw * .25f, py, p); cv.drawLine(xR, topY, l + bw * .75f, py, p); cv.drawLine(l + bw * .25f, py, l + bw * .75f, py, p)
+    p.style = Paint.Style.FILL; p.color = 0xFFAEB0B8.toInt(); cv.drawCircle(l + bw * .25f, py, bw * .014f, p); cv.drawCircle(l + bw * .75f, py, bw * .014f, p)
+    p.color = 0xFF050506.toInt(); cv.drawRect(l + bw * .40f, t + bw * .598f, l + bw * .60f, t + bh, p) }
+  private fun screws(cv: Canvas, l: Float, t: Float, bw: Float, col: Int) { for (sx in floatArrayOf(0.035f, 0.965f)) for (sy in floatArrayOf(0.035f, 0.605f)) { p.style = Paint.Style.FILL; p.color = col; cv.drawCircle(l + bw * sx, t + bw * sy, bw * 0.014f, p) } }
+
+  // ---- design 1: see-through glass cassette
+  private fun glass(cv: Canvas) {
+    val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val bw = w * 0.92f; val bh = bw * 0.64f; val l = cx - bw / 2; val t = (h - bh) / 2; val k = ((skin % 16) + 16) % 16
+    val tint = ST[k]; val rgb = tint and 0x00FFFFFF; val r = bw * 0.045f; val body = RectF(l, t, l + bw, t + bh)
+    p.shader = null; p.style = Paint.Style.FILL; p.color = rgb or 0x33000000; cv.drawRoundRect(RectF(l - 8, t - 8, l + bw + 8, t + bh + 8), r + 8, r + 8, p)
+    p.shader = LinearGradient(l, t, l + bw, t + bh, intArrayOf(0x70FFFFFF, 0x26FFFFFF, 0x55FFFFFF, 0x20FFFFFF), null, Shader.TileMode.CLAMP); cv.drawRoundRect(body, r, r, p); p.shader = null
+    p.style = Paint.Style.STROKE; p.strokeWidth = bw * 0.012f; p.color = rgb or 0xCC000000.toInt(); cv.drawRoundRect(body, r, r, p)
+    p.strokeWidth = 1.5f; p.color = 0x99FFFFFF.toInt(); cv.drawRoundRect(RectF(l + 6, t + 6, l + bw - 6, t + bh - 6), r, r, p)
+    p.style = Paint.Style.FILL; p.color = 0x44FFFFFF; cv.drawRoundRect(RectF(l + bw * .07f, t + bw * .04f, l + bw * .93f, t + bw * .15f), bw * .015f, bw * .015f, p)
+    text(cv, (title + "  ·  " + artist).trim(' ', '·'), cx, t + bw * .112f, bw * .04f, 0xFFFFFFFF.toInt(), Typeface.DEFAULT_BOLD, bw * .8f)
+    val win = RectF(l + bw * .08f, t + bw * .19f, l + bw * .92f, t + bw * .43f); val xL = cx - bw * .25f; val xR = cx + bw * .25f; val wy = (win.top + win.bottom) / 2
+    p.style = Paint.Style.FILL; p.color = 0x33000000; cv.drawRoundRect(win, win.height() / 2, win.height() / 2, p)
+    rolls(cv, win, xL, xR, wy, bw, 0xFF3A2A1E.toInt(), 0xFFEFF3F8.toInt())
+    p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = 0x88FFFFFF.toInt(); cv.drawRoundRect(win, win.height() / 2, win.height() / 2, p)
+    val py = t + bw * .56f; p.strokeWidth = bw * .007f; p.color = 0xFF7A5A40.toInt(); p.strokeCap = Paint.Cap.ROUND
+    cv.drawLine(xL, win.bottom, l + bw * .27f, py, p); cv.drawLine(xR, win.bottom, l + bw * .73f, py, p); cv.drawLine(l + bw * .27f, py, l + bw * .73f, py, p)
+    p.style = Paint.Style.FILL; p.color = 0xCCEFF3F8.toInt(); cv.drawCircle(l + bw * .27f, py, bw * .016f, p); cv.drawCircle(l + bw * .73f, py, bw * .016f, p); cv.drawCircle(l + bw * .31f, py + bw * .045f, bw * .02f, p); cv.drawCircle(l + bw * .69f, py + bw * .045f, bw * .02f, p)
+    p.color = 0x55000000; cv.drawRoundRect(RectF(l + bw * .38f, t + bw * .575f, l + bw * .62f, t + bh - 8), 10f, 10f, p)
+    screws(cv, l, t, bw, 0xAAEFF3F8.toInt())
+    cv.save(); val bp = Path(); bp.addRoundRect(body, r, r, Path.Direction.CW); cv.clipPath(bp)
+    val gp = Path(); gp.moveTo(l + bw * .08f, t); gp.lineTo(l + bw * .40f, t); gp.lineTo(l + bw * .16f, t + bh); gp.lineTo(l - bw * .10f, t + bh); gp.close()
+    p.style = Paint.Style.FILL; p.color = 0x22FFFFFF; cv.drawPath(gp, p); cv.restore() }
+
+  // ---- design 2: retro 70s stripes
+  private fun retro(cv: Canvas) {
+    val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val bw = w * 0.92f; val bh = bw * 0.64f; val l = cx - bw / 2; val t = (h - bh) / 2; val k = ((skin % 16) + 16) % 16
+    val c1 = ST[k]; val c2 = ST[(k + 5) % 16]; val c3 = ST[(k + 11) % 16]; val r = bw * 0.06f
+    p.shader = null; p.style = Paint.Style.FILL; p.color = 0xFFF1E6CE.toInt(); cv.drawRoundRect(RectF(l, t, l + bw, t + bh), r, r, p)
+    p.style = Paint.Style.STROKE; p.strokeWidth = bw * .006f; p.color = 0x66000000; cv.drawRoundRect(RectF(l, t, l + bw, t + bh), r, r, p)
+    p.style = Paint.Style.FILL; p.color = 0xFFFFF7E3.toInt(); cv.drawRoundRect(RectF(l + bw * .05f, t + bw * .05f, l + bw * .95f, t + bw * .45f), bw * .02f, bw * .02f, p)
+    text(cv, title, cx, t + bw * .13f, bw * .052f, 0xFF3A2A1E.toInt(), Typeface.create(Typeface.SERIF, Typeface.BOLD), bw * .84f)
+    text(cv, artist, cx, t + bw * .175f, bw * .038f, 0xFF6A5A48.toInt(), Typeface.create(Typeface.SERIF, Typeface.ITALIC), bw * .84f)
+    val win = RectF(l + bw * .12f, t + bw * .21f, l + bw * .88f, t + bw * .36f); val xL = cx - bw * .22f; val xR = cx + bw * .22f; val wy = (win.top + win.bottom) / 2
+    p.style = Paint.Style.FILL; p.color = 0xFF1B1511.toInt(); cv.drawRoundRect(win, win.height() / 2, win.height() / 2, p)
+    rolls(cv, win, xL, xR, wy, bw, 0xFF2B1E15.toInt(), 0xFFEDE3CE.toInt())
+    p.style = Paint.Style.FILL; p.color = c1; cv.drawRect(l + bw * .05f, t + bw * .38f, l + bw * .95f, t + bw * .405f, p); p.color = c2; cv.drawRect(l + bw * .05f, t + bw * .405f, l + bw * .95f, t + bw * .43f, p); p.color = c3; cv.drawRect(l + bw * .05f, t + bw * .43f, l + bw * .95f, t + bw * .45f, p)
+    bottom(cv, l, t, bw, bh, 0xFF3B2A20.toInt(), xL, t + bw * .47f); screws(cv, l, t, bw, 0xFFB5A890.toInt()) }
+
+  // ---- design 3: chrome metal with gold label
+  private fun chrome(cv: Canvas) {
+    val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val bw = w * 0.92f; val bh = bw * 0.64f; val l = cx - bw / 2; val t = (h - bh) / 2; val k = ((skin % 16) + 16) % 16
+    val gold = ST[k]; val body = RectF(l, t, l + bw, t + bh); val r = bw * .03f
+    p.style = Paint.Style.FILL; p.shader = LinearGradient(l, t, l, t + bh, intArrayOf(0xFFF5F6F8.toInt(), 0xFFB9BEC7.toInt(), 0xFFE8EAEE.toInt(), 0xFF8F95A0.toInt(), 0xFFC9CDD4.toInt()), null, Shader.TileMode.CLAMP); cv.drawRoundRect(body, r, r, p); p.shader = null
+    p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.color = 0x12000000; var y = t + 4; while (y < t + bh - 4) { cv.drawLine(l + 6, y, l + bw - 6, y, p); y += bh / 36 }
+    p.strokeWidth = bw * .008f; p.color = 0xFF4A505C.toInt(); cv.drawRoundRect(body, r, r, p)
+    p.style = Paint.Style.FILL; p.color = 0xFF121316.toInt(); cv.drawRoundRect(RectF(l + bw * .07f, t + bw * .05f, l + bw * .93f, t + bw * .44f), bw * .015f, bw * .015f, p)
+    p.style = Paint.Style.STROKE; p.strokeWidth = bw * .005f; p.color = gold; cv.drawRoundRect(RectF(l + bw * .085f, t + bw * .065f, l + bw * .915f, t + bw * .425f), bw * .012f, bw * .012f, p)
+    text(cv, title, cx, t + bw * .135f, bw * .05f, 0xFFF0D98A.toInt(), Typeface.DEFAULT_BOLD, bw * .78f)
+    text(cv, artist, cx, t + bw * .178f, bw * .036f, 0xFFE8E8E8.toInt(), Typeface.create(Typeface.SANS_SERIF, Typeface.ITALIC), bw * .78f)
+    text(cv, "HIGH BIAS · TYPE II", l + bw * .1f, t + bw * .405f, bw * .026f, gold, Typeface.DEFAULT_BOLD, 0f, Paint.Align.LEFT)
+    val win = RectF(l + bw * .16f, t + bw * .21f, l + bw * .84f, t + bw * .36f); val xL = cx - bw * .2f; val xR = cx + bw * .2f; val wy = (win.top + win.bottom) / 2
+    p.style = Paint.Style.FILL; p.color = 0xFF0B0C0E.toInt(); cv.drawRoundRect(win, win.height() / 2, win.height() / 2, p)
+    rolls(cv, win, xL, xR, wy, bw, 0xFF2B1E15.toInt(), 0xFFD4D7DC.toInt())
+    p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = gold; cv.drawRoundRect(win, win.height() / 2, win.height() / 2, p)
+    bottom(cv, l, t, bw, bh, 0xFF2A2C31.toInt(), xL, t + bw * .45f); screws(cv, l, t, bw, 0xFFD9DCE2.toInt()) }
+
+  // ---- design 4: neon glow
+  private fun neon(cv: Canvas) {
+    val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val bw = w * 0.92f; val bh = bw * 0.64f; val l = cx - bw / 2; val t = (h - bh) / 2; val k = ((skin % 16) + 16) % 16
+    val c = ST[k]; val rgb = c and 0x00FFFFFF; val r = bw * .04f; val body = RectF(l, t, l + bw, t + bh)
+    p.style = Paint.Style.FILL; p.shader = LinearGradient(l, t, l, t + bh, intArrayOf(0xFF0A0E1C.toInt(), 0xFF05070F.toInt()), null, Shader.TileMode.CLAMP); cv.drawRoundRect(body, r, r, p); p.shader = null
+    p.style = Paint.Style.STROKE; for (i in 4 downTo 1) { p.strokeWidth = bw * (.004f + i * .006f); p.color = (((0x14 * (5 - i)) and 0xFF) shl 24) or rgb; cv.drawRoundRect(body, r, r, p) }
+    p.strokeWidth = 3f; p.color = c; cv.drawRoundRect(body, r, r, p)
+    val lab = RectF(l + bw * .06f, t + bw * .06f, l + bw * .94f, t + bw * .44f); p.style = Paint.Style.FILL; p.color = 0xFF0F1426.toInt(); cv.drawRoundRect(lab, bw * .015f, bw * .015f, p)
+    p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.color = (0x22 shl 24) or rgb; var gx = lab.left; while (gx < lab.right) { cv.drawLine(gx, lab.top, gx, lab.bottom, p); gx += bw * .05f }
+    var gy = lab.top; while (gy < lab.bottom) { cv.drawLine(lab.left, gy, lab.right, gy, p); gy += bw * .04f }
+    text(cv, title, cx, t + bw * .14f, bw * .05f, c, Typeface.create(Typeface.MONOSPACE, Typeface.BOLD), bw * .8f)
+    text(cv, artist, cx, t + bw * .185f, bw * .036f, 0xFFB8C4E8.toInt(), Typeface.MONOSPACE, bw * .8f)
+    val win = RectF(l + bw * .14f, t + bw * .215f, l + bw * .86f, t + bw * .365f); val xL = cx - bw * .21f; val xR = cx + bw * .21f; val wy = (win.top + win.bottom) / 2
+    p.style = Paint.Style.FILL; p.color = 0xFF070A14.toInt(); cv.drawRoundRect(win, win.height() / 2, win.height() / 2, p)
+    rolls(cv, win, xL, xR, wy, bw, 0xFF1A1424.toInt(), c)
+    p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f; p.color = c; cv.drawRoundRect(win, win.height() / 2, win.height() / 2, p)
+    bottom(cv, l, t, bw, bh, 0xFF080A12.toInt(), xL, t + bw * .46f); screws(cv, l, t, bw, c) }
+
+  // ---- design 5: handwritten mixtape
+  private fun mixtape(cv: Canvas) {
+    val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val bw = w * 0.92f; val bh = bw * 0.64f; val l = cx - bw / 2; val t = (h - bh) / 2; val k = ((skin % 16) + 16) % 16
+    val r = bw * .04f
+    p.shader = null; p.style = Paint.Style.FILL; p.color = SH[k]; cv.drawRoundRect(RectF(l, t, l + bw, t + bh), r, r, p)
+    p.style = Paint.Style.STROKE; p.strokeWidth = bw * .006f; p.color = 0x66000000; cv.drawRoundRect(RectF(l, t, l + bw, t + bh), r, r, p)
+    val lab = RectF(l + bw * .05f, t + bw * .05f, l + bw * .95f, t + bw * .45f); p.style = Paint.Style.FILL; p.color = 0xFFF7F5EE.toInt(); cv.drawRoundRect(lab, bw * .012f, bw * .012f, p)
+    p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f; p.color = 0x44336699; var ly = lab.top + bw * .07f; while (ly < lab.bottom - 4) { cv.drawLine(lab.left + 4, ly, lab.right - 4, ly, p); ly += bw * .04f }
+    p.color = 0x55D32F2F; cv.drawLine(lab.left + bw * .07f, lab.top, lab.left + bw * .07f, lab.bottom, p)
+    cv.save(); cv.rotate(-2f, cx, t + bw * .2f)
+    text(cv, title, cx, t + bw * .14f, bw * .062f, 0xFF1E3A8A.toInt(), Typeface.create("cursive", Typeface.ITALIC), bw * .78f)
+    text(cv, artist, cx, t + bw * .188f, bw * .044f, 0xFF3B5BB5.toInt(), Typeface.create("cursive", Typeface.NORMAL), bw * .78f); cv.restore()
+    val win = RectF(l + bw * .12f, t + bw * .215f, l + bw * .88f, t + bw * .365f); val xL = cx - bw * .22f; val xR = cx + bw * .22f; val wy = (win.top + win.bottom) / 2
+    p.style = Paint.Style.FILL; p.color = 0xFF16130F.toInt(); cv.drawRoundRect(win, win.height() / 2, win.height() / 2, p)
+    rolls(cv, win, xL, xR, wy, bw, 0xFF2B1E15.toInt(), 0xFFEDEFF2.toInt())
+    text(cv, "SIDE A", lab.left + bw * .03f, t + bw * .435f, bw * .028f, 0xFFB71C1C.toInt(), Typeface.DEFAULT_BOLD, 0f, Paint.Align.LEFT)
+    text(cv, "C-90", lab.right - bw * .03f, t + bw * .435f, bw * .028f, 0xFF455A64.toInt(), Typeface.DEFAULT_BOLD, 0f, Paint.Align.RIGHT)
+    bottom(cv, l, t, bw, bh, 0xFF1A1B1F.toInt(), xL, t + bw * .47f); screws(cv, l, t, bw, 0xFFC9CCD2.toInt()) }
 }
