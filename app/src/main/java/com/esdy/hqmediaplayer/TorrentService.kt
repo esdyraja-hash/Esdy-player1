@@ -15,39 +15,61 @@ import com.frostwire.jlibtorrent.TorrentInfo
 import com.frostwire.jlibtorrent.alerts.AddTorrentAlert
 import com.frostwire.jlibtorrent.alerts.Alert
 import com.frostwire.jlibtorrent.alerts.AlertType
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
+/** Runs in its own process (":torrent") so that a problem in the torrent engine can never close the main app. */
 class TorrentService : Service() {
   companion object {
-    var instance: TorrentService? = null
     private const val CH = "esdy_torrent"
-    fun start(c: Context) { try { val i = Intent(c, TorrentService::class.java); if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) } catch (e: Throwable) {} }
+    fun cmd(c: Context, action: String, put: (Intent) -> Unit = {}) { try { val i = Intent(c, TorrentService::class.java).setAction(action); put(i)
+      if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) } catch (e: Throwable) {} }
   }
-  val handles = ArrayList<TorrentHandle>(); lateinit var saveDir: File; @Volatile var ready = false; @Volatile var lastError = ""
-  private var session: SessionManager? = null; private val h = Handler(Looper.getMainLooper())
-  override fun onBind(i: Intent?): IBinder? = null
-  override fun onCreate() { super.onCreate(); instance = this; saveDir = File(getExternalFilesDir(null) ?: filesDir, "Torrents").apply { mkdirs() }
-    if (Build.VERSION.SDK_INT >= 26) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(NotificationChannel(CH, "Torrent downloads", NotificationManager.IMPORTANCE_LOW))
-    try { val n = notif("Starting…"); if (Build.VERSION.SDK_INT >= 29) startForeground(3, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(3, n) } catch (e: Throwable) { lastError = "Could not start the download service: $e" }
-    Thread { try {
-      val ss = SessionManager(); session = ss
-      ss.addListener(object : AlertListener {
-        override fun types(): IntArray? = null
-        override fun alert(alert: Alert<*>) { if (alert.type() == AlertType.ADD_TORRENT) { val hd = (alert as AddTorrentAlert).handle(); synchronized(handles) { handles.add(hd) }; hd.resume() } } })
-      ss.start(); ready = true } catch (e: Throwable) { ready = false; lastError = "Torrent engine failed to start: $e" } }.start()
-    h.postDelayed(tick, 2000) }
-  override fun onStartCommand(i: Intent?, f: Int, id: Int): Int { if (i?.action == "stop") stopSelf(); return START_NOT_STICKY }
+  private class Item(val id: Int, val hd: TorrentHandle) { var files: JSONArray? = null }
+  private val items = ArrayList<Item>(); private var nextId = 1; private var session: SessionManager? = null
+  @Volatile private var ready = false; @Volatile private var error = ""
+  private lateinit var saveDir: File; private val h = Handler(Looper.getMainLooper()); private val queue = ArrayList<() -> Unit>()
   private val trackers = "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce"
-  fun addMagnet(m: String) { val mm = if (m.contains("tr=")) m else m + trackers; Thread { try { session?.download(mm, saveDir, TorrentFlags.AUTO_MANAGED) } catch (e: Throwable) { lastError = "Could not add the link: $e" } }.start() }
-  fun addFile(f: File) { Thread { try { session?.download(TorrentInfo(f), saveDir) } catch (e: Throwable) { lastError = "Could not add the file: $e" } }.start() }
-  fun remove(hd: TorrentHandle, files: Boolean) { Thread { try { if (files) session?.remove(hd, SessionHandle.DELETE_FILES) else session?.remove(hd) } catch (e: Throwable) {}; synchronized(handles) { handles.remove(hd) } }.start() }
-  private val tick = object : Runnable { override fun run() { var rate = 0; var n = 0
-    synchronized(handles) { for (x in handles) { try { val s = x.status(); rate += s.downloadRate(); if (!s.isFinished) n++ } catch (_: Throwable) {} } }
-    (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(3, notif("$n active  ·  ${rate / 1024} KB/s")); h.postDelayed(this, 2000) } }
+  override fun onBind(i: Intent?): IBinder? = null
+  override fun onCreate() { super.onCreate(); saveDir = File(getExternalFilesDir(null) ?: filesDir, "Torrents").apply { mkdirs() }
+    if (Build.VERSION.SDK_INT >= 26) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(NotificationChannel(CH, "Torrent downloads", NotificationManager.IMPORTANCE_LOW))
+    startFg("Starting…")
+    Thread { try { val ss = SessionManager(); session = ss
+      ss.addListener(object : AlertListener { override fun types(): IntArray? = null
+        override fun alert(alert: Alert<*>) { if (alert.type() == AlertType.ADD_TORRENT) { val hd = (alert as AddTorrentAlert).handle(); synchronized(items) { items.add(Item(nextId++, hd)) }; hd.resume() } } })
+      ss.start()
+      synchronized(queue) { ready = true; val q = ArrayList(queue); queue.clear(); for (f in q) { try { f() } catch (e: Throwable) { error = "Command failed: $e" } } }
+    } catch (e: Throwable) { ready = false; error = "Torrent engine failed to start: $e" } }.start()
+    h.postDelayed(tick, 1000) }
+  private fun post(f: () -> Unit) { synchronized(queue) { if (ready) { Thread { try { f() } catch (e: Throwable) { error = "Command failed: $e" } }.start() } else queue.add(f) } }
+  private fun find(id: Int): Item? = synchronized(items) { items.firstOrNull { it.id == id } }
+  override fun onStartCommand(i: Intent?, f: Int, sid: Int): Int { startFg("Running"); val a = i?.action ?: return START_NOT_STICKY
+    when (a) {
+      "stop" -> { stopSelf(); return START_NOT_STICKY }
+      "magnet" -> { val m = i.getStringExtra("m") ?: ""; val mm = if (m.contains("tr=")) m else m + trackers; post { session?.download(mm, saveDir, TorrentFlags.AUTO_MANAGED) } }
+      "file" -> { val p = i.getStringExtra("path") ?: ""; post { session?.download(TorrentInfo(File(p)), saveDir) } }
+      "pause" -> { val id = i.getIntExtra("id", -1); post { find(id)?.hd?.pause() } }
+      "resume" -> { val id = i.getIntExtra("id", -1); post { find(id)?.hd?.resume() } }
+      "remove" -> { val id = i.getIntExtra("id", -1); val files = i.getBooleanExtra("files", false)
+        post { val x = find(id); if (x != null) { if (files) session?.remove(x.hd, SessionHandle.DELETE_FILES) else session?.remove(x.hd); synchronized(items) { items.remove(x) } } } }
+    }
+    return START_NOT_STICKY }
+  private val tick = object : Runnable { override fun run() { writeState(); h.postDelayed(this, 1000) } }
+  private fun writeState() { val arr = JSONArray(); var rate = 0; var n = 0
+    synchronized(items) { for (x in items) { try { val st = x.hd.status(); val o = JSONObject()
+      o.put("id", x.id); o.put("name", st.name()); o.put("prog", (st.progress() * 1000).toInt()); o.put("rate", st.downloadRate() / 1024); o.put("peers", st.numPeers()); o.put("done", st.isFinished)
+      o.put("state", if (st.isFinished) "finished" else st.state().toString().lowercase().replace('_', ' ')); rate += st.downloadRate(); if (!st.isFinished) n++
+      if (x.files == null) { val ti = x.hd.torrentFile(); if (ti != null) { val fs = ti.files(); val fa = JSONArray(); for (k in 0 until fs.numFiles()) fa.put(JSONObject().put("p", fs.filePath(k)).put("s", fs.fileSize(k))); x.files = fa } }
+      o.put("files", x.files ?: JSONArray()); arr.put(o) } catch (_: Throwable) {} } }
+    val root = JSONObject(); root.put("ts", System.currentTimeMillis()); root.put("ready", ready); root.put("error", error); root.put("saveDir", saveDir.absolutePath); root.put("items", arr)
+    try { val t = File(filesDir, "torrent_state.tmp"); t.writeText(root.toString()); t.renameTo(File(filesDir, "torrent_state.json")) } catch (_: Throwable) {}
+    try { (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(3, notif("$n active  ·  ${rate / 1024} KB/s")) } catch (_: Throwable) {} }
+  private fun startFg(t: String) { try { val n = notif(t); if (Build.VERSION.SDK_INT >= 29) startForeground(3, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(3, n) } catch (e: Throwable) { error = "Could not start the download service: $e" } }
   private fun notif(t: String): Notification {
     val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else Notification.Builder(this)
     return b.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("ESDY torrents").setContentText(t).setOngoing(true)
       .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, TorrentActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
       .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Stop", PendingIntent.getService(this, 1, Intent(this, TorrentService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)).build()).build() }
-  override fun onDestroy() { super.onDestroy(); instance = null; h.removeCallbacksAndMessages(null); Thread { try { session?.stop() } catch (_: Throwable) {} }.start() }
+  override fun onDestroy() { super.onDestroy(); h.removeCallbacksAndMessages(null); ready = false; try { File(filesDir, "torrent_state.json").delete() } catch (_: Throwable) {}; Thread { try { session?.stop() } catch (_: Throwable) {} }.start() }
 }

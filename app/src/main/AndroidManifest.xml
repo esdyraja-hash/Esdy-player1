@@ -15,7 +15,7 @@
   <application android:name=".EsdyApp" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="ESDY HQ Media Player" android:usesCleartextTraffic="true" android:theme="@style/Theme.AppCompat.NoActionBar">
     <service android:name=".MusicService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
     <activity android:name=".MusicActivity" android:exported="false" android:screenOrientation="portrait"/>
-    <service android:name=".TorrentService" android:exported="false" android:foregroundServiceType="dataSync"/>
+    <service android:name=".TorrentService" android:exported="false" android:process=":torrent" android:foregroundServiceType="dataSync"/>
     <activity android:name=".TorrentActivity" android:exported="true">
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="magnet"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="application/x-bittorrent"/></intent-filter>
