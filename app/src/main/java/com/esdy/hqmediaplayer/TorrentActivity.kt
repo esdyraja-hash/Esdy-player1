@@ -64,8 +64,8 @@ class TorrentActivity : AppCompatActivity() {
       val f = File(cacheDir, "t_" + System.currentTimeMillis() + ".torrent"); c.inputStream.use { inp -> f.outputStream().use { inp.copyTo(it) } }
       runOnUiThread { TorrentBridge.addFile(this, f); Toast.makeText(this, "Torrent added", Toast.LENGTH_SHORT).show() } } catch (e: Exception) { runOnUiThread { Toast.makeText(this, "Could not download that link", Toast.LENGTH_LONG).show() } } }.start() }
 
-  private fun refresh() { st = TorrentBridge.read(this); rows = st.items; adapter.notifyDataSetChanged()
-    val eng = if (!st.alive) "Engine: not running (it starts when you add a download)" else if (st.ready) "Engine: running" else "Engine: starting…"
+  private fun refresh() { st = TorrentBridge.read(this); rows = if (st.alive) st.items else emptyList(); adapter.notifyDataSetChanged()
+    val eng = if (!st.alive) "Engine: stopped. It starts when you add a download. If it keeps stopping, the built-in engine does not work on this phone: use Home, Torrent, Get uTorrent instead." else if (st.ready) "Engine: running" else "Engine: starting…"
     info.text = eng + "\n" + (if (rows.isEmpty()) "No torrents yet. Add a magnet link or a .torrent file. Files are saved inside the app. When one finishes, open Files to play it or save it to your Movies or Music folder." else "${rows.size} torrent(s). Tap one for options.") + (if (st.error.isNotEmpty()) "\n" + st.error else "") }
   private fun filesDlg(r: TorrentBridge.It) { if (r.files.isEmpty()) { Toast.makeText(this, "Still fetching the file list…", Toast.LENGTH_SHORT).show(); return }
     val labels = r.files.map { it.path.substringAfterLast('/') + "  (" + size(it.size) + ")" }

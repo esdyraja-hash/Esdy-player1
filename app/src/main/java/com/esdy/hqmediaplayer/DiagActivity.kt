@@ -20,10 +20,17 @@ class DiagActivity : AppCompatActivity() {
     Thread { runTests() }.start() }
   private fun get(u: String, method: String): Int { val c = URL(u).openConnection() as HttpURLConnection; c.connectTimeout = 8000; c.readTimeout = 8000; c.requestMethod = method; c.setRequestProperty("User-Agent", "ESDY-Player")
     return try { c.responseCode } finally { c.disconnect() } }
+  private fun crashDetail(x: android.app.ApplicationExitInfo): String { return try { val b = x.traceInputStream?.use { it.readBytes() } ?: return ""
+      val lines = ArrayList<String>(); var cur = StringBuilder()
+      for (byte in b) { val c = byte.toInt() and 0xFF; if (c in 32..126) cur.append(c.toChar()) else { if (cur.length >= 6) lines.add(cur.toString()); cur = StringBuilder() } }
+      if (cur.length >= 6) lines.add(cur.toString())
+      val keys = listOf("bort", "SIG", "terminate", "xception", "jlibtorrent", "libtorrent", "libc++", "netlink", "ssert", "ault")
+      lines.filter { l -> keys.any { l.contains(it) } }.distinct().take(10).joinToString("\n") { it.take(110) } } catch (e: Throwable) { "" } }
   private fun exitReasons() { if (android.os.Build.VERSION.SDK_INT < 30) return
-    try { val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+    try { val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager; var shown = false
       for (x in am.getHistoricalProcessExitReasons(packageName, 0, 6)) { val why = when (x.reason) { 1 -> "exited itself"; 2 -> "killed by a signal"; 3 -> "low memory"; 4 -> "JAVA CRASH"; 5 -> "NATIVE CRASH"; 6 -> "not responding"; 7 -> "failed to start"; 10 -> "user request"; 11 -> "user stopped"; else -> "code ${x.reason}" }
-        line(null, "Last exit: ${x.processName?.substringAfterLast(':') ?: "main"} · $why · ${x.description ?: ""}") } } catch (e: Throwable) {} }
+        line(null, "Last exit: ${x.processName?.substringAfterLast(':') ?: "main"} · $why · ${x.description ?: ""}")
+        if (x.reason == 5 && !shown) { shown = true; val d = crashDetail(x); if (d.isNotEmpty()) line(null, "Crash details:\n$d") } } } catch (e: Throwable) {} }
   private fun runTests() {
     line(null, "Testing… this takes about 15 seconds")
     try { val c = get("https://connectivitycheck.gstatic.com/generate_204", "GET"); line(c in 200..299, "Internet access (code $c)") } catch (e: Exception) { line(false, "No internet access (${e.javaClass.simpleName}). Turn on Wi-Fi or mobile data.") }
