@@ -35,6 +35,7 @@ class SettingsActivity : AppCompatActivity() {
     val hid = prefs.getStringSet("hidden", emptySet()) ?: emptySet<String>(); row("Hidden folders", "${hid.size} hidden") { hideDlg() }
     sec("Help"); row("Check online features", "Test internet, downloads and the torrent engine") { startActivity(android.content.Intent(this, DiagActivity::class.java)) }; row("Help and tips", "How to use the player") { AlertDialog.Builder(this).setTitle("Tips").setMessage(T.TIPS).setPositiveButton("Close", null).show() }
     sec("About"); row("ESDY HQ Media Player", "Version 3.0") {}
+    row("Privacy", "What the app does with your data") { AlertDialog.Builder(this).setTitle("Privacy").setMessage(T.PRIVACY).setPositiveButton("Close", null).show() }
     row("Open-source licences", "Libraries used in this app") { AlertDialog.Builder(this).setTitle("Open-source licences").setMessage(T.LICENSES).setPositiveButton("Close", null).show() }
   }
   private fun cardBg() = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(T.card(this@SettingsActivity)) }

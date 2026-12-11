@@ -137,6 +137,27 @@ class HomeActivity : AppCompatActivity() {
     startActivity(Intent(this, PlayerActivity::class.java).setData(list[i].uri).putStringArrayListExtra("uris", ArrayList(sub.map { it.uri.toString() }))
       .putStringArrayListExtra("names", ArrayList(sub.map { it.name })).putExtra("index", i - s))
   }
+  private var musicHdr: View? = null
+  private fun musicHeader(favCount: Int, plCount: Int, favAct: () -> Unit, shuffleAct: () -> Unit): View {
+    val me = this; val acc = T.accent(me); val root = LinearLayout(me).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)) }
+    val hero = LinearLayout(me).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(18), dp(16), dp(18)); background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(acc, T.dark(acc, .55f))).apply { cornerRadius = dp(22).toFloat() } }
+    val tx = LinearLayout(me).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+    tx.addView(TextView(me).apply { text = "Your music"; textSize = 20f; setTextColor(-1); typeface = Typeface.DEFAULT_BOLD }); tx.addView(TextView(me).apply { text = "${songs.size} songs  ·  tap to shuffle all"; textSize = 13f; setTextColor(0xCCFFFFFF.toInt()) })
+    hero.addView(tx); hero.addView(ImageView(me).apply { setImageResource(R.drawable.ic_shuffle); setColorFilter(acc); setPadding(dp(14), dp(14), dp(14), dp(14)); layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)); background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(-1) } })
+    hero.setOnClickListener { shuffleAct() }; root.addView(hero)
+    val row = LinearLayout(me).apply { setPadding(0, dp(12), 0, dp(4)) }
+    fun tile(icon: Int, t: String, s: String, f: () -> Unit) {
+      val c = LinearLayout(me).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(14), dp(10), dp(14)); background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(T.card(me)) }; setOnClickListener { f() } }
+      c.addView(ImageView(me).apply { setImageResource(icon); setColorFilter(acc); layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)) })
+      c.addView(TextView(me).apply { text = t; textSize = 14f; setTextColor(T.text(me)); typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(8), 0, 0) })
+      c.addView(TextView(me).apply { text = s; textSize = 11f; setTextColor(T.sub(me)); maxLines = 1 })
+      row.addView(c, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) }) }
+    tile(R.drawable.ic_fav_on, "Favourites", "$favCount songs") { favAct() }
+    tile(R.drawable.ic_queue, "Playlists", "$plCount playlists") { playlistsDlg() }
+    tile(R.drawable.ic_sort, "Sort", listOf("A–Z", "Artist", "Recent")[sortI]) { sortI = (sortI + 1) % 3; prefs.edit().putInt("msort", sortI).apply(); render() }
+    root.addView(row)
+    root.addView(TextView(me).apply { text = "All songs"; textSize = 13f; setTextColor(T.sub(me)); setPadding(dp(6), dp(10), 0, dp(4)) })
+    return root }
   private fun themeKey() = "${T.mode(this)}-${prefs.getInt("accent", 0)}-${prefs.getBoolean("cards", true)}-${prefs.getInt("bgstyle", 0)}"
   private fun applyTheme() { appliedKey = themeKey(); findViewById<View>(R.id.root).background = T.bgDrawable(this); for (id in intArrayOf(R.id.bAll, R.id.bSearch)) findViewById<ImageView>(id).setColorFilter(T.text(this)); title.setTextColor(T.text(this)); findViewById<View>(R.id.nav).setBackgroundColor(T.nav(this))
     fab.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(T.accent(this@HomeActivity)) } }
@@ -167,26 +188,26 @@ class HomeActivity : AppCompatActivity() {
     navL.setTextColor(if (tab == 0) on else off); navM.setTextColor(if (tab == 1) on else off); navL.compoundDrawables[1]?.mutate()?.setTint(if (tab == 0) on else off); navM.compoundDrawables[1]?.mutate()?.setTint(if (tab == 1) on else off)
     title.text = if (tab == 1) "Music" else (folder ?: if (flat) "All videos" else "Folders")
     fab.visibility = if (tab == 0 && prefs.getString("last", null) != null) View.VISIBLE else View.GONE
-    val rows = mutableListOf<Row>(); val acts = mutableListOf<() -> Unit>()
+    var header: View? = null; val rows = mutableListOf<Row>(); val acts = mutableListOf<() -> Unit>()
     if (tab == 1) { val favs = prefs.getStringSet("favs", emptySet()) ?: emptySet<String>(); val favList = songs.filter { it.uri.toString() in favs }
-      rows.add(Row(null, "♥", "Favourites", "${favList.size} songs")); acts.add { if (favList.isEmpty()) Toast.makeText(this, "No favourites yet. Tap the heart in the music player.", Toast.LENGTH_SHORT).show() else { MusicService.start(this, favList.map { it.uri.toString() }, favList.map { it.name }, favList.map { it.artist }, 0); startActivity(Intent(this, MusicActivity::class.java)) } }
-      rows.add(Row(null, "📋", "Playlists", "${Playlists.names(this).size} playlists")); acts.add { playlistsDlg() }
-      rows.add(Row(null, "⇅", "Sort: ${listOf("A–Z", "Artist", "Recently added")[sortI]}", "Tap to change")); acts.add { sortI = (sortI + 1) % 3; prefs.edit().putInt("msort", sortI).apply(); render() }
+      val favAct = { if (favList.isEmpty()) Toast.makeText(this, "No favourites yet. Tap the heart in the music player.", Toast.LENGTH_SHORT).show() else { MusicService.start(this, favList.map { it.uri.toString() }, favList.map { it.name }, favList.map { it.artist }, 0); startActivity(Intent(this, MusicActivity::class.java)) } }
       val base = when (sortI) { 1 -> songs.sortedBy { it.artist.lowercase() }; 2 -> songs.sortedByDescending { it.added }; else -> songs }
       val list = base.filter { ql.isEmpty() || it.name.lowercase().contains(ql) }
+      header = musicHeader(favList.size, Playlists.names(this).size, favAct) { val shuf = list.shuffled(); if (shuf.isNotEmpty()) { MusicService.start(this, shuf.map { it.uri.toString() }, shuf.map { it.name }, shuf.map { it.artist }, 0); startActivity(Intent(this, MusicActivity::class.java)) } }
       list.forEachIndexed { i, s -> rows.add(Row(s.uri, "🎵", s.name, "${s.artist}  ·  ${dur(s.ms)}")); acts.add { MusicService.start(this, list.map { it.uri.toString() }, list.map { it.name }, list.map { it.artist }, i); startActivity(Intent(this, MusicActivity::class.java)) } }
     } else if (folder == null && !flat) {
       videos.filter { it.folder !in hidden && (ql.isEmpty() || it.name.lowercase().contains(ql)) }.groupBy { it.folder }.forEach { (f, l) -> rows.add(Row(null, "📁", f, "${l.size} video${if (l.size > 1) "s" else ""}")); acts.add { folder = f; render() } }
     } else { val list = videos.filter { (folder == null || it.folder == folder) && it.folder !in hidden && (ql.isEmpty() || it.name.lowercase().contains(ql)) }; shown = list
       list.forEachIndexed { i, v -> rows.add(Row(v.uri, "▶", v.name, "${dur(v.ms)}  ·  %.1f MB".format(v.size / 1048576.0))); acts.add { open(list, i) } } }
+    musicHdr?.let { lv.removeHeaderView(it) }; musicHdr = header; header?.let { lv.addHeaderView(it, null, false) }
     val useCards = tab == 0 && prefs.getBoolean("cards", true); grid.visibility = if (useCards) View.VISIBLE else View.GONE; lv.visibility = if (useCards) View.GONE else View.VISIBLE
     if (useCards) { grid.adapter = cardAdapter(rows); grid.setOnItemClickListener { _, _, i, _ -> acts[i]() }; grid.setOnItemLongClickListener { _, _, i, _ -> rows[i].uri?.let { share(it) }; true } }
     lv.adapter = object : BaseAdapter() {
       override fun getCount() = rows.size; override fun getItem(i: Int) = rows[i]; override fun getItemId(i: Int) = i.toLong()
       override fun getView(i: Int, v: View?, p: ViewGroup): View { val r = rows[i]; val row = LinearLayout(this@HomeActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(10)) }
-        val th = ImageView(this@HomeActivity).apply { setImageResource(T.iconFor(r.icon).let { if (it == 0) R.drawable.ic_play else it }); setColorFilter(T.sub(this@HomeActivity)); scaleType = ImageView.ScaleType.CENTER; layoutParams = LinearLayout.LayoutParams(dp(110), dp(62)); setBackgroundColor(T.chip(this@HomeActivity)) }
-        val img = ImageView(this@HomeActivity).apply { layoutParams = LinearLayout.LayoutParams(dp(110), dp(62)); scaleType = ImageView.ScaleType.CENTER_CROP; tag = r.uri; visibility = View.GONE }
-        val fl = FrameLayout(this@HomeActivity); fl.addView(th); fl.addView(img)
+        val th = ImageView(this@HomeActivity).apply { setImageResource(T.iconFor(r.icon).let { if (it == 0) R.drawable.ic_play else it }); setColorFilter(T.sub(this@HomeActivity)); scaleType = ImageView.ScaleType.CENTER; layoutParams = LinearLayout.LayoutParams(if (r.icon == "🎵") dp(60) else dp(110), if (r.icon == "🎵") dp(60) else dp(62)); setBackgroundColor(T.chip(this@HomeActivity)) }
+        val img = ImageView(this@HomeActivity).apply { layoutParams = LinearLayout.LayoutParams(if (r.icon == "🎵") dp(60) else dp(110), if (r.icon == "🎵") dp(60) else dp(62)); scaleType = ImageView.ScaleType.CENTER_CROP; tag = r.uri; visibility = View.GONE }
+        val fl = FrameLayout(this@HomeActivity); fl.addView(th); fl.addView(img); fl.background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(T.chip(this@HomeActivity)) }; fl.clipToOutline = true; fl.outlineProvider = ViewOutlineProvider.BACKGROUND
         r.uri?.let { u -> ex.execute { val bmp = cache.getOrPut(u) { try { if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(u, Size(240, 136), null) else null } catch (_: Throwable) { null } }
           runOnUiThread { if (img.tag == u && bmp != null) { img.setImageBitmap(bmp); img.visibility = View.VISIBLE } } } }
         val box = LinearLayout(this@HomeActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
@@ -194,7 +215,7 @@ class HomeActivity : AppCompatActivity() {
         box.addView(TextView(this@HomeActivity).apply { text = r.s; textSize = 12f; setTextColor(T.sub(this@HomeActivity)) })
         row.addView(fl); row.addView(box); return row }
     }
-    lv.setOnItemClickListener { _, _, i, _ -> acts[i]() }
-    lv.setOnItemLongClickListener { _, _, i, _ -> rows[i].uri?.let { share(it) }; true }
+    lv.setOnItemClickListener { _, _, i, _ -> val k = i - lv.headerViewsCount; if (k in acts.indices) acts[k]() }
+    lv.setOnItemLongClickListener { _, _, i, _ -> val k = i - lv.headerViewsCount; if (k in rows.indices) rows[k].uri?.let { share(it) }; true }
   }
 }

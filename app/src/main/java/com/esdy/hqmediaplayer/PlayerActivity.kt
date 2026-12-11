@@ -34,6 +34,9 @@ private val BG_N = listOf("None", "Semi-transparent", "Solid"); private val BG_V
 private val POS_N = listOf("Bottom", "Slightly higher", "Higher"); private val POS_V = listOf(0, 40, 90)
 private val TL_N = listOf("English", "Tamil", "Hindi", "Telugu", "Kannada", "Urdu", "Bengali", "Marathi", "Gujarati", "Arabic", "French", "Spanish", "German", "Japanese", "Chinese")
 private val TL_V = listOf("en", "ta", "hi", "te", "kn", "ur", "bn", "mr", "gu", "ar", "fr", "es", "de", "ja", "zh")
+private const val AI_URL = "https://api.openai.com/v1/audio/transcriptions"
+private val AI_LANG_N = listOf("Auto-detect", "Tamil", "Hindi", "English", "Telugu", "Malayalam", "Kannada", "Arabic", "French", "Spanish")
+private val AI_LANG_V = listOf("", "ta", "hi", "en", "te", "ml", "kn", "ar", "fr", "es")
 
 private val ICONS = mapOf("night" to R.drawable.ic_moon, "cust" to R.drawable.ic_edit, "shuf" to R.drawable.ic_shuffle, "loop" to R.drawable.ic_repeat, "mute" to R.drawable.ic_mute, "sleep" to R.drawable.ic_timer, "afx" to R.drawable.ic_wave, "eq" to R.drawable.ic_tune, "shot" to R.drawable.ic_camera, "bg" to R.drawable.ic_headset, "rot" to R.drawable.ic_rotate, "mir" to R.drawable.ic_flip)
 
@@ -130,6 +133,28 @@ class PlayerActivity : AppCompatActivity() {
     fun show(w: String, l: String) { AlertDialog.Builder(this).setTitle(clean).setMessage("$w\n\n$line\n→ $l").setPositiveButton("Close", null).setOnDismissListener { if (was) mp.play() }.show() }
     t.translate(clean).addOnSuccessListener { w -> t.translate(line).addOnSuccessListener { l -> show(w, l) }.addOnFailureListener { show(w, "") } }.addOnFailureListener { hud("Translation failed"); if (was) mp.play() } }
   private fun chooseLang(title: String, cur: Int, cb: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(TL_N.toTypedArray(), cur) { d, w -> d.dismiss(); cb(w) }.show() }
+  // ---------- AI subtitles (speech to text)
+  private fun applyAiSubs(srt: String) { subA = Subs.parse(srt, "x.srt"); if (!learn) { learn = true; prevSpu = mp.spuTrack }; mp.spuTrack = -1; curA = "" }
+  private fun textDlg(title: String, key: String, secret: Boolean, def: String) { val et = EditText(this); et.setText(prefs.getString(key, def)); if (secret) et.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+    AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("Save") { _, _ -> prefs.edit().putString(key, et.text.toString().trim()).apply(); aiP() }.setNegativeButton("Cancel", null).show() }
+  private fun aiP() { val saved = AiSubs.cacheFile(this, uris[idx])
+    openPanel("AI subtitles") {
+      item("Makes subtitles from the movie's sound using an online speech service that you choose. The sound of the movie is sent to that service, and it needs your own account key. Only AAC audio is supported.", 12f)
+      item("API key  ·  ${if ((prefs.getString("ai_key", "") ?: "").isEmpty()) "not set" else "saved"}") { textDlg("API key", "ai_key", true, "") }
+      item("Service address  ·  ${prefs.getString("ai_url", AI_URL)}") { textDlg("Service address", "ai_url", false, AI_URL) }
+      item("Model  ·  ${prefs.getString("ai_model", "whisper-1")}") { textDlg("Model name", "ai_model", false, "whisper-1") }
+      item("Language  ·  ${AI_LANG_N[prefs.getInt("ai_lang_i", 0)]}") { AlertDialog.Builder(this@PlayerActivity).setTitle("Language of the speech").setSingleChoiceItems(AI_LANG_N.toTypedArray(), prefs.getInt("ai_lang_i", 0)) { d, w -> prefs.edit().putInt("ai_lang_i", w).apply(); d.dismiss(); aiP() }.show() }
+      item("Create subtitles from here") { aiRun(mp.time) }
+      item("Create subtitles for the whole movie") { aiRun(0L) }
+      if (saved.exists()) item("Use the subtitles saved for this video") { applyAiSubs(saved.readText()); hud("Saved subtitles loaded"); panelHost.visibility = View.GONE } } }
+  private fun aiRun(fromMs: Long) { val key = prefs.getString("ai_key", "") ?: ""; if (key.isEmpty()) { hud("Add your API key first"); return }
+    val cfg = AiSubs.Cfg(prefs.getString("ai_url", AI_URL) ?: AI_URL, key, prefs.getString("ai_model", "whisper-1") ?: "whisper-1", AI_LANG_V[prefs.getInt("ai_lang_i", 0)])
+    val cancel = java.util.concurrent.atomic.AtomicBoolean(false); val src = Uri.parse(uris[idx]); val dur = mp.length; val saved = AiSubs.cacheFile(this, uris[idx]); panelHost.visibility = View.GONE
+    val d = AlertDialog.Builder(this).setTitle("Creating subtitles").setMessage("Starting…").setCancelable(false).setNegativeButton("Stop") { _, _ -> cancel.set(true) }.show()
+    Thread { try { val srt = AiSubs.run(this, src, fromMs, dur, cfg, { i, n, m -> runOnUiThread { d.setMessage("Part $i of $n  ·  $m\nKeep this screen open. You can already watch with the subtitles made so far.") } }, { part -> runOnUiThread { applyAiSubs(part) } }, { cancel.get() })
+        try { saved.writeText(srt) } catch (_: Exception) {}
+        runOnUiThread { d.dismiss(); applyAiSubs(srt); hud("Subtitles ready") } }
+      catch (e: Throwable) { runOnUiThread { d.dismiss(); AlertDialog.Builder(this).setTitle("Could not create subtitles").setMessage(e.message ?: e.toString()).setPositiveButton("OK", null).show() } } }.start() }
   private fun learnP() { openPanel("Learning mode") {
     check("Dual subtitles / learning mode", learn) { learn = it; if (it) { prevSpu = mp.spuTrack; if (subA.isNotEmpty() || subB.isNotEmpty()) mp.spuTrack = -1 } else if (prevSpu != -2) mp.spuTrack = prevSpu }
     item("📂  First subtitle file  ·  ${if (subA.isEmpty()) "none" else "${subA.size} lines"}") { pick(11) }
@@ -260,7 +285,7 @@ class PlayerActivity : AppCompatActivity() {
     openPanel("Audio Track") { radios(tr.map { it.name }, tr.indexOfFirst { it.id == mp.audioTrack }) { mp.audioTrack = tr[it].id }
       item("Open…") { pick(8) }; stepper("Audio delay", { "${mp.audioDelay / 1000} ms" }) { mp.audioDelay += it * 50000L } } }
   private fun subP() { val tr = mp.spuTracks?.toList() ?: emptyList()
-    openPanel("Subtitle") { item("📂  Open…") { pick(7) }; item("⚙  Subtitle settings") { subSetP() }; item("🎓  Learning mode: dual subtitles, tap to translate") { learnP() }; radios(tr.map { it.name }, tr.indexOfFirst { it.id == mp.spuTrack }) { mp.spuTrack = tr[it].id }
+    openPanel("Subtitle") { item("📂  Open…") { pick(7) }; item("⚙  Subtitle settings") { subSetP() }; item("🎓  Learning mode: dual subtitles, tap to translate") { learnP() }; item("✨  AI subtitles from the movie's sound") { aiP() }; radios(tr.map { it.name }, tr.indexOfFirst { it.id == mp.spuTrack }) { mp.spuTrack = tr[it].id }
       stepper("Subtitle delay", { "${mp.spuDelay / 1000} ms" }) { mp.spuDelay += it * 500000L } } }
   private fun applyEq() { try { mp.setEqualizer(if (eqOn) eq else null) } catch (_: Throwable) {} }
   private fun eqP() { if (eq == null) eq = MediaPlayer.Equalizer.create()
