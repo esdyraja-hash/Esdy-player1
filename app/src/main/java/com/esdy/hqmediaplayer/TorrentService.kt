@@ -1,11 +1,14 @@
 package com.esdy.hqmediaplayer
 
 import android.app.*
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.os.*
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import com.frostwire.jlibtorrent.AlertListener
 import com.frostwire.jlibtorrent.SessionHandle
 import com.frostwire.jlibtorrent.SessionManager
@@ -28,25 +31,35 @@ class TorrentService : Service() {
       if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) } catch (e: Throwable) {} }
   }
   // Only the torrent's hash is kept. Handles that come from alerts point into memory that is freed afterwards, which crashed the engine.
-  private class Item(val id: Int, val ih: Sha1Hash) { var files: JSONArray? = null }
-  private fun handle(x: Item): TorrentHandle? { val th = try { session?.find(x.ih) } catch (e: Throwable) { null }; return if (th != null && th.isValid) th else null }
-  private val items = ArrayList<Item>(); private var nextId = 1; private var session: SessionManager? = null
+  private class Item(val id: Int, val ih: Sha1Hash, val hex: String) { var files: JSONArray? = null; var name = ""; var imported = false }
+  private class Ghost(val name: String, val note: String)
+  private val items = ArrayList<Item>(); private val ghosts = ArrayList<Ghost>(); private var nextId = 1; private var session: SessionManager? = null
   @Volatile private var ready = false; @Volatile private var error = ""
-  private lateinit var saveDir: File; private val h = Handler(Looper.getMainLooper()); private val queue = ArrayList<() -> Unit>()
+  private lateinit var saveDir: File; private val h = Handler(Looper.getMainLooper()); private val queue = ArrayList<() -> Unit>(); private val qLock = Any()
+  private val AUD = listOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma"); private val VID = listOf("mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "3gp", "ts", "m4v")
   private val trackers = "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce"
   override fun onBind(i: Intent?): IBinder? = null
+
+  // Downloads are remembered, so they continue after the engine or the phone restarts.
+  private fun qRead(): List<String> = synchronized(qLock) { try { File(filesDir, "torrent_queue.txt").readLines().filter { it.isNotBlank() } } catch (e: Exception) { emptyList() } }
+  private fun qAdd(hex: String) { synchronized(qLock) { val l = qRead().toMutableList(); if (hex !in l) { l.add(hex); try { File(filesDir, "torrent_queue.txt").writeText(l.joinToString("\n")) } catch (_: Exception) {} } } }
+  private fun qDel(hex: String) { synchronized(qLock) { try { File(filesDir, "torrent_queue.txt").writeText(qRead().filter { it != hex }.joinToString("\n")) } catch (_: Exception) {} } }
+
   override fun onCreate() { super.onCreate(); saveDir = File(getExternalFilesDir(null) ?: filesDir, "Torrents").apply { mkdirs() }
     if (Build.VERSION.SDK_INT >= 26) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(NotificationChannel(CH, "Torrent downloads", NotificationManager.IMPORTANCE_LOW))
     startFg("Starting…")
     Thread { try { val ss = SessionManager(); session = ss
       ss.addListener(object : AlertListener { override fun types(): IntArray? = null
-        override fun alert(alert: Alert<*>) { if (alert.type() == AlertType.ADD_TORRENT) { val ih = (alert as AddTorrentAlert).handle().infoHash(); synchronized(items) { if (items.none { it.ih.toHex() == ih.toHex() }) items.add(Item(nextId++, ih)) } } } })
+        override fun alert(alert: Alert<*>) { if (alert.type() == AlertType.ADD_TORRENT) { val ih = (alert as AddTorrentAlert).handle().infoHash(); val hex = ih.toHex()
+          synchronized(items) { if (items.none { it.hex == hex }) { items.add(Item(nextId++, ih, hex)); qAdd(hex) } } } } })
       ss.start()
+      for (hex in qRead()) { try { ss.download("magnet:?xt=urn:btih:$hex$trackers", saveDir, TorrentFlags.AUTO_MANAGED) } catch (e: Throwable) {} }
       synchronized(queue) { ready = true; val q = ArrayList(queue); queue.clear(); for (f in q) { try { f() } catch (e: Throwable) { error = "Command failed: $e" } } }
     } catch (e: Throwable) { ready = false; error = "Torrent engine failed to start: $e" } }.start()
     h.postDelayed(tick, 1000) }
   private fun post(f: () -> Unit) { synchronized(queue) { if (ready) { Thread { try { f() } catch (e: Throwable) { error = "Command failed: $e" } }.start() } else queue.add(f) } }
   private fun find(id: Int): Item? = synchronized(items) { items.firstOrNull { it.id == id } }
+  private fun handle(x: Item): TorrentHandle? { val th = try { session?.find(x.ih) } catch (e: Throwable) { null }; return if (th != null && th.isValid) th else null }
   override fun onStartCommand(i: Intent?, f: Int, sid: Int): Int { startFg("Running"); val a = i?.action ?: return START_NOT_STICKY
     when (a) {
       "stop" -> { stopSelf(); return START_NOT_STICKY }
@@ -55,16 +68,39 @@ class TorrentService : Service() {
       "pause" -> { val id = i.getIntExtra("id", -1); post { find(id)?.let { x -> handle(x)?.pause() } } }
       "resume" -> { val id = i.getIntExtra("id", -1); post { find(id)?.let { x -> handle(x)?.resume() } } }
       "remove" -> { val id = i.getIntExtra("id", -1); val files = i.getBooleanExtra("files", false)
-        post { val x = find(id); if (x != null) { val th = handle(x); if (th != null) { if (files) session?.remove(th, SessionHandle.DELETE_FILES) else session?.remove(th) }; synchronized(items) { items.remove(x) } } } }
+        if (id < 0) synchronized(items) { val k = -id - 1; if (k in ghosts.indices) ghosts.removeAt(k) }
+        else post { val x = find(id); if (x != null) { qDel(x.hex); val th = handle(x); if (th != null) { if (files) session?.remove(th, SessionHandle.DELETE_FILES) else session?.remove(th) }; synchronized(items) { items.remove(x) } } } }
     }
     return START_NOT_STICKY }
+
+  /** Copies finished music and videos into the phone's library (Music / Movies folders) so they show up in the player, then frees the extra copy. */
+  private fun importFiles(files: JSONArray): Int { if (Build.VERSION.SDK_INT < 29) return 0; var n = 0
+    for (i in 0 until files.length()) { val f = File(saveDir, files.getJSONObject(i).getString("p")); if (!f.exists()) continue
+      val ext = f.extension.lowercase(); val audio = ext in AUD; val video = ext in VID; if (!audio && !video) continue
+      try { val v = ContentValues(); v.put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
+        v.put(MediaStore.MediaColumns.MIME_TYPE, MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: (if (audio) "audio/mpeg" else "video/mp4"))
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, if (audio) "Music/ESDY" else "Movies/ESDY")
+        val uri = contentResolver.insert(if (audio) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v) ?: continue
+        contentResolver.openOutputStream(uri)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
+        val len = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+        if (len == f.length()) { f.delete(); n++ } else { contentResolver.delete(uri, null, null); error = "Could not check ${f.name} after copying" }
+      } catch (e: Exception) { error = "Could not add ${f.name} to your library: $e" } }
+    return n }
+  private fun startImport(x: Item) { val fl = x.files ?: return; x.imported = true
+    Thread { val n = importFiles(fl)
+      if (n > 0) { qDel(x.hex); try { handle(x)?.let { session?.remove(it) } } catch (_: Throwable) {}
+        synchronized(items) { items.remove(x); ghosts.add(Ghost(x.name.ifEmpty { "Download" }, "added to your library (Music / Movies)")) } } }.start() }
+
   private val tick = object : Runnable { override fun run() { writeState(); h.postDelayed(this, 2000) } }
-  private fun writeState() { val arr = JSONArray(); var rate = 0; var n = 0
+  private fun writeState() { val arr = JSONArray(); var rate = 0; var n = 0; val toImport = ArrayList<Item>()
     synchronized(items) { for (x in items) { try { val hd = handle(x) ?: continue; val st = hd.status(); val o = JSONObject()
-      o.put("id", x.id); o.put("name", st.name()); o.put("prog", (st.progress() * 1000).toInt()); o.put("rate", st.downloadRate() / 1024); o.put("peers", st.numPeers()); o.put("done", st.isFinished)
+      if (x.files == null && st.state().toString() != "DOWNLOADING_METADATA") { val ti = hd.torrentFile(); if (ti != null) { x.name = ti.name(); val fs = ti.files(); val fa = JSONArray(); for (k in 0 until fs.numFiles()) fa.put(JSONObject().put("p", fs.filePath(k)).put("s", fs.fileSize(k))); x.files = fa } }
+      o.put("id", x.id); o.put("name", st.name().ifEmpty { x.name }); o.put("prog", (st.progress() * 1000).toInt()); o.put("rate", st.downloadRate() / 1024); o.put("peers", st.numPeers()); o.put("done", st.isFinished)
       o.put("state", if (st.isFinished) "finished" else st.state().toString().lowercase().replace('_', ' ')); rate += st.downloadRate(); if (!st.isFinished) n++
-      if (x.files == null && st.state().toString() != "DOWNLOADING_METADATA" && st.name().isNotEmpty()) { val ti = hd.torrentFile(); if (ti != null) { val fs = ti.files(); val fa = JSONArray(); for (k in 0 until fs.numFiles()) fa.put(JSONObject().put("p", fs.filePath(k)).put("s", fs.fileSize(k))); x.files = fa } }
-      o.put("files", x.files ?: JSONArray()); arr.put(o) } catch (_: Throwable) {} } }
+      o.put("files", x.files ?: JSONArray()); arr.put(o)
+      if (st.isFinished && !x.imported && x.files != null) toImport.add(x) } catch (_: Throwable) {} }
+      for ((gi, g) in ghosts.withIndex()) { val o = JSONObject(); o.put("id", -(gi + 1)); o.put("name", g.name); o.put("prog", 1000); o.put("rate", 0); o.put("peers", 0); o.put("done", true); o.put("state", g.note); o.put("files", JSONArray()); arr.put(o) } }
+    for (x in toImport) startImport(x)
     val root = JSONObject(); root.put("ts", System.currentTimeMillis()); root.put("ready", ready); root.put("error", error); root.put("saveDir", saveDir.absolutePath); root.put("items", arr)
     try { val t = File(filesDir, "torrent_state.tmp"); t.writeText(root.toString()); t.renameTo(File(filesDir, "torrent_state.json")) } catch (_: Throwable) {}
     try { (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(3, notif("$n active  ·  ${rate / 1024} KB/s")) } catch (_: Throwable) {} }

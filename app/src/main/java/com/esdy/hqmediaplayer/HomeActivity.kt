@@ -102,14 +102,24 @@ class HomeActivity : AppCompatActivity() {
   private fun getUtorrent() { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + UT))) } catch (e: Exception) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + UT))) } catch (x: Exception) { Toast.makeText(this, "Cannot open the store.", Toast.LENGTH_LONG).show() } } }
   private fun recentDlg() { val r = Recent.list(this); if (r.isEmpty()) { Toast.makeText(this, "Nothing played yet", Toast.LENGTH_SHORT).show(); return }
     AlertDialog.Builder(this).setTitle("Recently played").setItems(r.map { it.second }.toTypedArray()) { _, i -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(r[i].first))) }.show() }
+  private var curSongs = listOf<V>()
   private fun playlistsDlg() { val n = Playlists.names(this)
-    AlertDialog.Builder(this).setTitle("Playlists").setItems((listOf("＋ New playlist") + n).toTypedArray()) { _, i ->
-      if (i == 0) { val et = EditText(this); AlertDialog.Builder(this).setTitle("New playlist").setView(et).setPositiveButton("Create") { _, _ -> val s = et.text.toString().trim(); if (s.isNotEmpty()) { Playlists.create(this, s); render() } }.show() }
-      else { val name = n[i - 1]; AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("Play", "Start from a random song", "Delete")) { _, w ->
-        val (u, nn, ar) = Playlists.items(this, name)
-        if (w == 2) { Playlists.delete(this, name); render() }
-        else if (u.isEmpty()) Toast.makeText(this, "Playlist is empty. Use the ⋮ menu in the music player to add songs.", Toast.LENGTH_LONG).show()
-        else { MusicService.start(this, u, nn, ar, if (w == 1) u.indices.random() else 0); startActivity(Intent(this, MusicActivity::class.java)) } }.show() } }.show() }
+    AlertDialog.Builder(this).setTitle("Playlists").setItems((listOf("＋ New playlist") + n).toTypedArray()) { _, i -> if (i == 0) newPlaylist { render() } else openPlaylist(n[i - 1]) }.show() }
+  private fun newPlaylist(then: (String) -> Unit) { val et = EditText(this)
+    AlertDialog.Builder(this).setTitle("New playlist").setView(et).setPositiveButton("Create") { _, _ -> val s = et.text.toString().trim(); if (s.isNotEmpty()) { Playlists.create(this, s); then(s) } }.setNegativeButton("Cancel", null).show() }
+  private fun openPlaylist(name: String) { AlertDialog.Builder(this).setTitle(name).setItems(arrayOf("Play", "Songs…", "Start from a random song", "Delete playlist")) { _, w ->
+      val (u, nn, ar) = Playlists.items(this, name)
+      if (w == 3) { Playlists.delete(this, name); render() }
+      else if (u.isEmpty()) Toast.makeText(this, "This playlist is empty. Long-press a song in the Music tab to add it.", Toast.LENGTH_LONG).show()
+      else if (w == 1) AlertDialog.Builder(this).setTitle(name).setItems(nn.toTypedArray()) { _, k -> AlertDialog.Builder(this).setTitle(nn[k]).setItems(arrayOf("Play from here", "Remove from playlist")) { _, a ->
+          if (a == 0) { MusicService.start(this, u, nn, ar, k); startActivity(Intent(this, MusicActivity::class.java)) } else { Playlists.removeSong(this, name, u[k]); Toast.makeText(this, "Removed", Toast.LENGTH_SHORT).show() } }.show() }.show()
+      else { MusicService.start(this, u, nn, ar, if (w == 2) u.indices.random() else 0); startActivity(Intent(this, MusicActivity::class.java)) } }.show() }
+  private fun songMenu(s: V) { val key = s.uri.toString(); val fav = (prefs.getStringSet("favs", emptySet()) ?: emptySet<String>()).contains(key)
+    AlertDialog.Builder(this).setTitle(s.name).setItems(arrayOf("Add to playlist", if (fav) "Remove from favourites" else "Add to favourites", "Share")) { _, w -> when (w) {
+      0 -> { val n = Playlists.names(this); AlertDialog.Builder(this).setTitle("Add to playlist").setItems((listOf("＋ New playlist") + n).toTypedArray()) { _, i ->
+          if (i == 0) newPlaylist { nm -> Playlists.add(this, nm, key, s.name, s.artist); Toast.makeText(this, "Added to $nm", Toast.LENGTH_SHORT).show() } else { Playlists.add(this, n[i - 1], key, s.name, s.artist); Toast.makeText(this, "Added to ${n[i - 1]}", Toast.LENGTH_SHORT).show() } }.show() }
+      1 -> { val f = (prefs.getStringSet("favs", emptySet()) ?: emptySet<String>()).toMutableSet(); if (!f.add(key)) f.remove(key); prefs.edit().putStringSet("favs", HashSet(f)).apply(); render() }
+      else -> share(s.uri) } }.show() }
   private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
   private fun dur(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
   private fun chip(icon: Int, label: String, f: () -> Unit) {
@@ -193,6 +203,7 @@ class HomeActivity : AppCompatActivity() {
       val favAct = { if (favList.isEmpty()) Toast.makeText(this, "No favourites yet. Tap the heart in the music player.", Toast.LENGTH_SHORT).show() else { MusicService.start(this, favList.map { it.uri.toString() }, favList.map { it.name }, favList.map { it.artist }, 0); startActivity(Intent(this, MusicActivity::class.java)) } }
       val base = when (sortI) { 1 -> songs.sortedBy { it.artist.lowercase() }; 2 -> songs.sortedByDescending { it.added }; else -> songs }
       val list = base.filter { ql.isEmpty() || it.name.lowercase().contains(ql) }
+      curSongs = list
       header = musicHeader(favList.size, Playlists.names(this).size, favAct) { val shuf = list.shuffled(); if (shuf.isNotEmpty()) { MusicService.start(this, shuf.map { it.uri.toString() }, shuf.map { it.name }, shuf.map { it.artist }, 0); startActivity(Intent(this, MusicActivity::class.java)) } }
       list.forEachIndexed { i, s -> rows.add(Row(s.uri, "🎵", s.name, "${s.artist}  ·  ${dur(s.ms)}")); acts.add { MusicService.start(this, list.map { it.uri.toString() }, list.map { it.name }, list.map { it.artist }, i); startActivity(Intent(this, MusicActivity::class.java)) } }
     } else if (folder == null && !flat) {
@@ -216,6 +227,6 @@ class HomeActivity : AppCompatActivity() {
         row.addView(fl); row.addView(box); return row }
     }
     lv.setOnItemClickListener { _, _, i, _ -> val k = i - lv.headerViewsCount; if (k in acts.indices) acts[k]() }
-    lv.setOnItemLongClickListener { _, _, i, _ -> val k = i - lv.headerViewsCount; if (k in rows.indices) rows[k].uri?.let { share(it) }; true }
+    lv.setOnItemLongClickListener { _, _, i, _ -> val k = i - lv.headerViewsCount; if (tab == 1 && k in curSongs.indices) songMenu(curSongs[k]) else if (k in rows.indices) rows[k].uri?.let { share(it) }; true }
   }
 }

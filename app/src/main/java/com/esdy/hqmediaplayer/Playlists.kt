@@ -25,6 +25,7 @@ object Playlists {
   fun add(c: Context, n: String, uri: String, name: String, artist: String) { val o = all(c); val a = o.optJSONArray(n) ?: JSONArray()
     for (i in 0 until a.length()) if (a.getJSONObject(i).getString("u") == uri) return
     a.put(JSONObject().put("u", uri).put("n", name).put("a", artist)); o.put(n, a); save(c, o) }
+  fun removeSong(c: Context, n: String, uri: String) { val o = all(c); val a = o.optJSONArray(n) ?: return; val b = JSONArray(); for (i in 0 until a.length()) { val x = a.getJSONObject(i); if (x.getString("u") != uri) b.put(x) }; o.put(n, b); save(c, o) }
   fun items(c: Context, n: String): Triple<List<String>, List<String>, List<String>> {
     val a = all(c).optJSONArray(n) ?: JSONArray(); val u = ArrayList<String>(); val nn = ArrayList<String>(); val ar = ArrayList<String>()
     for (i in 0 until a.length()) { val x = a.getJSONObject(i); u.add(x.getString("u")); nn.add(x.getString("n")); ar.add(x.getString("a")) }
