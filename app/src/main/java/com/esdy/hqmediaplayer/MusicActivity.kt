@@ -35,15 +35,26 @@ class MusicActivity : AppCompatActivity() {
     im(R.id.mShare).setOnClickListener { val s = svc() ?: return@setOnClickListener; try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("audio/*").putExtra(Intent.EXTRA_STREAM, Uri.parse(s.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) } catch (_: Exception) {} }
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar, p: Int, u: Boolean) { if (u) svc()?.let { it.seekTo(it.length * p / 1000) } }
       override fun onStartTrackingTouch(sb: SeekBar) {}; override fun onStopTrackingTouch(sb: SeekBar) {} })
-    tick()
+    deckInit(); tick()
   }
+  private var windDir = 0
+  private val wind = object : Runnable { override fun run() { val s = svc(); if (s != null && windDir != 0) { s.seekTo((s.time + windDir * 5000L).coerceIn(0L, maxOf(0L, s.length))); h.postDelayed(this, 120) } } }
+  private fun deckInit() { val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+    fun hold(id: Int, dir: Int) { im(id).setOnTouchListener { v, e -> when (e.actionMasked) { android.view.MotionEvent.ACTION_DOWN -> { windDir = dir; h.post(wind); v.alpha = .6f }
+      android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { windDir = 0; h.removeCallbacks(wind); v.alpha = 1f } }; true } }
+    hold(R.id.kRew, -1); hold(R.id.kFf, 1)
+    im(R.id.kPlay).setOnClickListener { svc()?.toggle() }; im(R.id.kStop).setOnClickListener { svc()?.stopTape() }; im(R.id.kEject).setOnClickListener { svc()?.stopAll(); finish() }
+    val vol = findViewById<SeekBar>(R.id.deckVol); vol.max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC); vol.progress = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+    vol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(sb: SeekBar, p: Int, u: Boolean) { if (u) am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, p, 0) }
+      override fun onStartTrackingTouch(sb: SeekBar) {}; override fun onStopTrackingTouch(sb: SeekBar) {} }) }
   private fun tick() {
     val s = svc()
     if (s == null || !s.hasMedia) { if (SystemClock.uptimeMillis() - born > 3000) { finish(); return } }
     else {
       t(R.id.mTitle).text = s.title; t(R.id.mArtist).text = s.artist; if (skinBase < 0) skinBase = kotlin.math.abs(s.uris.firstOrNull().hashCode()) % 16; deck.artist = s.artist; deck.title = s.title; deck.skin = prefs.getInt("cskin", -1).let { c -> if (c < 0) (s.idx * 5 + skinBase) % 16 else c }; deck.design = prefs.getInt("cdesign", -1).let { d -> if (d < 0) (s.idx + skinBase) % 6 else d }; deck.finish = prefs.getInt("cfinish", 0); deck.spinning = s.playing; syncLyrics(s)
       if (s.length > 0) { deck.progress = s.time.toFloat() / s.length; seek.progress = (s.time * 1000 / s.length).toInt(); t(R.id.mCur).text = fmt(s.time); t(R.id.mDur).text = fmt(s.length) }
-      im(R.id.mPlay).setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play); val on = 0xFFFF6B5A.toInt()
+      im(R.id.mPlay).setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play)
+      findViewById<View>(R.id.deckKeys).visibility = if (deck.mode == 1) View.VISIBLE else View.GONE; im(R.id.kPlay).setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play); t(R.id.mCounter).text = "COUNTER  %04d    %s".format((s.time / 1000).toInt(), fmt(s.time)); val on = 0xFFFF6B5A.toInt()
       im(R.id.mShuf).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
       t(R.id.mAb).setTextColor(if (s.abA >= 0) on else -1); t(R.id.mSpd).text = "${s.rate}X"
       val fav = (prefs.getStringSet("favs", emptySet()) ?: emptySet()).contains(s.uri); im(R.id.mFav).setImageResource(if (fav) R.drawable.ic_fav_on else R.drawable.ic_fav); im(R.id.mFav).setColorFilter(if (fav) on else -1)

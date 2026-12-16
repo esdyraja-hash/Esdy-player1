@@ -37,8 +37,13 @@ private val TL_V = listOf("en", "ta", "hi", "te", "kn", "ur", "bn", "mr", "gu", 
 private const val AI_URL = "https://api.openai.com/v1/audio/transcriptions"
 private val AI_LANG_N = listOf("Auto-detect", "Tamil", "Hindi", "English", "Telugu", "Malayalam", "Kannada", "Arabic", "French", "Spanish")
 private val AI_LANG_V = listOf("", "ta", "hi", "en", "te", "ml", "kn", "ar", "fr", "es")
+private val OS_LANG_N = listOf("English", "Tamil", "Hindi", "Telugu", "Malayalam", "Kannada", "Arabic", "French", "Spanish", "German")
+private val OS_LANG_V = listOf("en", "ta", "hi", "te", "ml", "kn", "ar", "fr", "es", "de")
+private val FX_N = listOf("Normal", "Cinema surround", "Voice boost", "Bass boost", "Music", "Night", "Karaoke (reduce voice)")
+private val FX_EQ = arrayOf<IntArray?>(null, intArrayOf(5, 4, 2, 0, 0, 0, 1, 2, 3, 3), intArrayOf(-3, -2, 0, 2, 4, 5, 4, 2, 0, -1), intArrayOf(9, 8, 6, 3, 1, 0, 0, 0, 0, 0), intArrayOf(4, 3, 1, 0, -1, 0, 2, 3, 4, 4), intArrayOf(-3, -2, 0, 0, 0, 0, 0, 0, 0, 0), null)
+private val FX_FILTER = listOf("", "stereo_widen", "normvol", "", "", "compressor:normvol", "karaoke")
 
-private val ICONS = mapOf("night" to R.drawable.ic_moon, "cust" to R.drawable.ic_edit, "shuf" to R.drawable.ic_shuffle, "loop" to R.drawable.ic_repeat, "mute" to R.drawable.ic_mute, "sleep" to R.drawable.ic_timer, "afx" to R.drawable.ic_wave, "eq" to R.drawable.ic_tune, "shot" to R.drawable.ic_camera, "bg" to R.drawable.ic_headset, "rot" to R.drawable.ic_rotate, "mir" to R.drawable.ic_flip)
+private val ICONS = mapOf("night" to R.drawable.ic_moon, "cust" to R.drawable.ic_edit, "shuf" to R.drawable.ic_shuffle, "loop" to R.drawable.ic_repeat, "mute" to R.drawable.ic_mute, "sleep" to R.drawable.ic_timer, "afx" to R.drawable.ic_wave, "eq" to R.drawable.ic_tune, "shot" to R.drawable.ic_camera, "bg" to R.drawable.ic_headset, "rot" to R.drawable.ic_rotate, "mir" to R.drawable.ic_flip, "bright" to R.drawable.ic_brightness)
 
 class PlayerActivity : AppCompatActivity() {
   private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
@@ -61,7 +66,7 @@ class PlayerActivity : AppCompatActivity() {
   private val scaleNames = listOf("Best fit", "Crop", "Stretch", "16:9", "4:3", "Original")
   private val orients = intArrayOf(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR)
   private val orientNames = listOf("Landscape", "Portrait", "Auto / sensor")
-  private var mode = 0; private var sx = 0f; private var sy = 0f; private var startT = 0L; private var startBr = .5f; private var startVol = 0; private var lastTap = 0L; private var fast = false
+  private var mode = 0; private var sx = 0f; private var sy = 0f; private var startT = 0L; private var startBr = .5f; private var startVol = 0; private var lastTap = 0L; private var fast = false; private var seekTarget = -1L; private var lastSeek = 0L; private var lastPos = -1L; private var stuckSince = 0L; private var recovers = 0; private var recovering = false; private var brMode = 0; private var lightSensor: android.hardware.SensorEventListener? = null
   private val longP = Runnable { if (mode == 0 && !locked && gp("g_long")) { fast = true; mp.rate = 2f; hud("2x") } }
   private val hideHud = Runnable { hud.visibility = View.GONE }; private val hideUi = Runnable { if (mp.isPlaying && panelHost.visibility != View.VISIBLE) showUi(false) }
   private val sgd by lazy { ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -88,8 +93,11 @@ class PlayerActivity : AppCompatActivity() {
     b(R.id.bLock) { locked = true; showUi(false); bUnlock.visibility = View.VISIBLE }; b(R.id.bUnlock) { locked = false; bUnlock.visibility = View.GONE; showUi(true) }
     b(R.id.bAr) { aspI = (aspI + 1) % scales.size; mp.videoScale = scales[aspI]; hud(scaleNames[aspI]) }; b(R.id.bPip) { pip() }
     b(R.id.bCast) { castP() }; b(R.id.bAud) { audioP() }; b(R.id.bSub) { subP() }; b(R.id.bDec) { decoderDlg() }; b(R.id.bMore) { moreP() }
-    seek.setOnSeekBarChangeListener(onSeek { p, user -> if (user && mp.length > 0) mp.time = mp.length * p / 1000 })
-    video.setOnTouchListener { _, e -> gesture(e); true }; applyPlayerStyle(); renderQA(); load(idx); tick(); subTick()
+    seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+      override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { if (u && mp.length > 0) { seekTarget = mp.length * p / 1000; hud(fmt(seekTarget)) } }
+      override fun onStartTrackingTouch(s: SeekBar) {}
+      override fun onStopTrackingTouch(s: SeekBar) { if (seekTarget >= 0) { seekNow(seekTarget); seekTarget = -1 } } })
+    video.setOnTouchListener { _, e -> gesture(e); true }; applyPlayerStyle(); brMode = prefs.getInt("br_mode", 0); if (brMode != 0) applyBrightness(); renderQA(); load(idx); tick(); subTick()
   }
   // ---------- casting (Chromecast and other renderers found by the media engine)
   private val renderers = ArrayList<RendererItem>(); private val discoverers = ArrayList<RendererDiscoverer>()
@@ -133,10 +141,49 @@ class PlayerActivity : AppCompatActivity() {
     fun show(w: String, l: String) { AlertDialog.Builder(this).setTitle(clean).setMessage("$w\n\n$line\n→ $l").setPositiveButton("Close", null).setOnDismissListener { if (was) mp.play() }.show() }
     t.translate(clean).addOnSuccessListener { w -> t.translate(line).addOnSuccessListener { l -> show(w, l) }.addOnFailureListener { show(w, "") } }.addOnFailureListener { hud("Translation failed"); if (was) mp.play() } }
   private fun chooseLang(title: String, cur: Int, cb: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(TL_N.toTypedArray(), cur) { d, w -> d.dismiss(); cb(w) }.show() }
+  // ---------- smooth seeking and automatic recovery when a big video gets stuck
+  private fun seekNow(t: Long) { mp.time = t.coerceIn(0L, maxOf(0L, mp.length)); lastSeek = SystemClock.uptimeMillis(); stuckSince = 0 }
+  private fun watchdog() { val now = SystemClock.uptimeMillis(); val t = mp.time
+    if (mp.isPlaying && now - lastSeek > 3000 && mp.length > 0 && !uris[idx].startsWith("http")) { if (t == lastPos) { if (stuckSince == 0L) stuckSince = now else if (now - stuckSince > 5000 && !recovering) recover() } else { stuckSince = 0; lastPos = t } }
+    else { stuckSince = 0; lastPos = t } }
+  private fun recover() { recovering = true; recovers++; hud("Fixing playback…"); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply()
+    if (recovers == 2) { hw = 1; bDec.text = "HW+" } else if (recovers >= 3) { hw = 2; bDec.text = "SW" }
+    load(idx); h.postDelayed({ recovering = false; stuckSince = 0; lastSeek = SystemClock.uptimeMillis() }, 8000) }
+  // ---------- brightness: manual, the phone's auto brightness, or smart auto from the light sensor
+  private fun setBrightness(v: Float) { window.attributes = window.attributes.also { it.screenBrightness = v } }
+  private fun stopLight() { lightSensor?.let { (getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager).unregisterListener(it) }; lightSensor = null }
+  private fun applyBrightness() { stopLight()
+    when (brMode) { 1 -> setBrightness(-1f)
+      2 -> { val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager; val ls = sm.getDefaultSensor(android.hardware.Sensor.TYPE_LIGHT)
+        if (ls == null) { hud("This phone has no light sensor"); brMode = 1; setBrightness(-1f) }
+        else { val l = object : android.hardware.SensorEventListener { override fun onSensorChanged(e: android.hardware.SensorEvent) { val lux = e.values[0]; setBrightness((0.06f + 0.94f * (Math.log(1.0 + lux) / Math.log(2001.0)).toFloat()).coerceIn(0.05f, 1f)) }
+            override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {} }
+          lightSensor = l; sm.registerListener(l, ls, android.hardware.SensorManager.SENSOR_DELAY_NORMAL) } } } }
+  private fun brightP() { openPanel("Brightness") {
+      radios(listOf("Manual (swipe the left side of the screen)", "Same as the phone's auto brightness", "Smart auto: follows the room light"), brMode) { m -> brMode = m; prefs.edit().putInt("br_mode", m).apply(); applyBrightness(); renderQA() }
+      slider("Manual level", 5, 100, ((window.attributes.screenBrightness.let { if (it < 0) .5f else it }) * 100).toInt()) { v -> brMode = 0; stopLight(); setBrightness(v / 100f) } } }
+  // ---------- online subtitle download (OpenSubtitles)
+  private fun cleanTitle(n: String): String = n.substringBeforeLast('.').replace(Regex("[._\\-]+"), " ").replace(Regex("(?i)\\b(480p|720p|1080p|2160p|4k|hdrip|webrip|web dl|bluray|brrip|x264|x265|hevc|aac|esub|hq)\\b.*$"), "").trim()
+  private fun onlineSubP() { val q = prefs.getString("os_q", null) ?: cleanTitle(names.getOrElse(idx) { "" })
+    openPanel("Download subtitles") {
+      item("Finds subtitles on OpenSubtitles. It needs your free account and API key: Settings, then Online services.", 12f)
+      item("Search for  ·  $q") { textDlg("Search for", "os_q", false, q) { onlineSubP() } }
+      item("Language  ·  ${OS_LANG_N[prefs.getInt("os_lang_i", 0)]}") { AlertDialog.Builder(this@PlayerActivity).setTitle("Subtitle language").setSingleChoiceItems(OS_LANG_N.toTypedArray(), prefs.getInt("os_lang_i", 0)) { d, w -> prefs.edit().putInt("os_lang_i", w).apply(); d.dismiss(); onlineSubP() }.show() }
+      item("Search now") { osSearch(q) } } }
+  private fun osSearch(q: String) { val key = prefs.getString("os_key", "") ?: ""; if (key.isEmpty()) { hud("Add your OpenSubtitles API key in Settings first"); return }
+    val lang = OS_LANG_V[prefs.getInt("os_lang_i", 0)]; panelHost.visibility = View.GONE; hud("Searching…")
+    Thread { try { val hits = OpenSubs.search(key, q, lang)
+        runOnUiThread { if (hits.isEmpty()) hud("No subtitles found. Try a shorter search.") else AlertDialog.Builder(this).setTitle("Choose a subtitle").setItems(hits.map { "${it.name}  ·  ${it.lang}  ·  ↓${it.downloads}" }.toTypedArray()) { _, i -> osGet(hits[i]) }.show() } }
+      catch (e: Throwable) { runOnUiThread { AlertDialog.Builder(this).setTitle("Search failed").setMessage(e.message ?: e.toString()).setPositiveButton("OK", null).show() } } }.start() }
+  private fun osGet(hit: OpenSubs.Hit) { val key = prefs.getString("os_key", "") ?: ""; val user = prefs.getString("os_user", "") ?: ""; val pass = prefs.getString("os_pass", "") ?: ""
+    if (user.isEmpty() || pass.isEmpty()) { hud("Add your OpenSubtitles username and password in Settings first"); return }
+    hud("Downloading…"); val out = java.io.File(filesDir, "os_" + hit.fileId + ".srt")
+    Thread { try { OpenSubs.download(key, user, pass, hit.fileId, out); runOnUiThread { learn = false; mp.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(out), true); hud("Subtitle added") } }
+      catch (e: Throwable) { runOnUiThread { AlertDialog.Builder(this).setTitle("Download failed").setMessage(e.message ?: e.toString()).setPositiveButton("OK", null).show() } } }.start() }
   // ---------- AI subtitles (speech to text)
   private fun applyAiSubs(srt: String) { subA = Subs.parse(srt, "x.srt"); if (!learn) { learn = true; prevSpu = mp.spuTrack }; mp.spuTrack = -1; curA = "" }
-  private fun textDlg(title: String, key: String, secret: Boolean, def: String) { val et = EditText(this); et.setText(prefs.getString(key, def)); if (secret) et.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-    AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("Save") { _, _ -> prefs.edit().putString(key, et.text.toString().trim()).apply(); aiP() }.setNegativeButton("Cancel", null).show() }
+  private fun textDlg(title: String, key: String, secret: Boolean, def: String, after: () -> Unit = { aiP() }) { val et = EditText(this); et.setText(prefs.getString(key, def)); if (secret) et.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+    AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("Save") { _, _ -> prefs.edit().putString(key, et.text.toString().trim()).apply(); after() }.setNegativeButton("Cancel", null).show() }
   private fun aiP() { val saved = AiSubs.cacheFile(this, uris[idx])
     openPanel("AI subtitles") {
       item("Makes subtitles from the movie's sound using an online speech service that you choose. The sound of the movie is sent to that service, and it needs your own account key. Only AAC audio is supported.", 12f)
@@ -200,11 +247,11 @@ class PlayerActivity : AppCompatActivity() {
 
   // ---------- loading / decoding
   private fun load(i: Int) {
-    idx = i; voutSeen = false; prefs.edit().putString("last", uris[i]).apply(); Recent.add(this, uris[i], names.getOrElse(i) { "" }); val u = Uri.parse(uris[i]); findViewById<TextView>(R.id.title).text = names.getOrElse(i) { "" }
+    if (i != idx) recovers = 0; idx = i; voutSeen = false; prefs.edit().putString("last", uris[i]).apply(); Recent.add(this, uris[i], names.getOrElse(i) { "" }); val u = Uri.parse(uris[i]); findViewById<TextView>(R.id.title).text = names.getOrElse(i) { "" }
     try { pfd?.close() } catch (_: Exception) {}; pfd = null
     val m = try { if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u) } catch (e: Throwable) { Toast.makeText(this, "Cannot open this file. Try opening it from the folders inside the app.", Toast.LENGTH_LONG).show(); finish(); return }
     when (hw) { 0 -> m.setHWDecoderEnabled(true, false); 1 -> m.setHWDecoderEnabled(true, true); else -> m.setHWDecoderEnabled(false, false) }
-    ENC_V[prefs.getInt("sub_enc_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":subsdec-encoding=$it") }; LANG_V[prefs.getInt("sub_lang_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":sub-language=$it") }; if (u.scheme == "http" || u.scheme == "https") m.addOption(":network-caching=1500"); opts.getOrNull(i)?.split("\u0001")?.let { o -> if (o.size > 1) { if (o[0].isNotEmpty()) m.addOption(":http-user-agent=" + o[0]); if (o[1].isNotEmpty()) m.addOption(":http-referrer=" + o[1]) } }; mp.media = m; m.release(); mp.rate = speed; mp.volume = if (muted) 0 else boost; mp.play(); abA = -1; abB = -1; h.postDelayed({ mp.spuDelay = prefs.getInt("sub_sync", 0) * 1000L }, 1500)
+    ENC_V[prefs.getInt("sub_enc_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":subsdec-encoding=$it") }; LANG_V[prefs.getInt("sub_lang_i", 0)].takeIf { it.isNotEmpty() }?.let { m.addOption(":sub-language=$it") }; if (u.scheme == "http" || u.scheme == "https") m.addOption(":network-caching=1500") else { m.addOption(":input-fast-seek"); m.addOption(":file-caching=3000") }; prefs.getString("fx_filters", "")?.takeIf { it.isNotEmpty() }?.let { m.addOption(":audio-filter=$it") }; opts.getOrNull(i)?.split("\u0001")?.let { o -> if (o.size > 1) { if (o[0].isNotEmpty()) m.addOption(":http-user-agent=" + o[0]); if (o[1].isNotEmpty()) m.addOption(":http-referrer=" + o[1]) } }; mp.media = m; m.release(); mp.rate = speed; mp.volume = if (muted) 0 else boost; mp.play(); abA = -1; abB = -1; h.postDelayed({ mp.spuDelay = prefs.getInt("sub_sync", 0) * 1000L }, 1500)
     val p = prefs.getLong("pos:" + uris[i], 0); if (p > 5000 && prefs.getBoolean("resume", true)) h.postDelayed({ mp.time = p; hud("Resumed ${fmt(p)}") }, 900)
     applyEq(); h.postDelayed({ checkVideo(i) }, 4500)
   }
@@ -219,7 +266,7 @@ class PlayerActivity : AppCompatActivity() {
   private fun tick() {
     if (mp.length > 0) { seek.progress = (mp.time * 1000 / mp.length).toInt(); findViewById<TextView>(R.id.tCur).text = fmt(mp.time); findViewById<TextView>(R.id.tDur).text = fmt(mp.length) }
     if (abA >= 0 && abB >= 0 && mp.time >= abB) mp.time = abA
-    bPlay.setImageResource(if (mp.isPlaying) R.drawable.ic_pause else R.drawable.ic_play); h.postDelayed({ tick() }, 400)
+    watchdog(); bPlay.setImageResource(if (mp.isPlaying) R.drawable.ic_pause else R.drawable.ic_play); h.postDelayed({ tick() }, 400)
   }
 
   // ---------- gestures
@@ -231,10 +278,10 @@ class PlayerActivity : AppCompatActivity() {
       MotionEvent.ACTION_MOVE -> if (!locked && mode >= 0) { val dx = e.x - sx; val dy = e.y - sy
         if (mode == 0 && (abs(dx) > 40 || abs(dy) > 40)) { mode = if (abs(dx) > abs(dy)) 1 else if (sx < video.width / 2) 2 else 3; h.removeCallbacks(longP); if ((mode == 1 && !gp("g_seek")) || (mode == 2 && !gp("g_br")) || (mode == 3 && !gp("g_vol"))) mode = -1 }
         when (mode) {
-          1 -> { val p = (startT + dx * 60).toLong().coerceIn(0, maxOf(0, mp.length)); mp.time = p; hud("${if (dx > 0) "+" else "−"}${abs(p - startT) / 1000}s   ${fmt(p)}") }
-          2 -> { val br = (startBr - dy / video.height).coerceIn(.02f, 1f); window.attributes = window.attributes.also { it.screenBrightness = br }; hud("☀ ${(br * 100).toInt()}%") }
+          1 -> { val p = (startT + dx * 60).toLong().coerceIn(0, maxOf(0, mp.length)); seekTarget = p; hud("${if (dx > 0) "+" else "−"}${abs(p - startT) / 1000}s   ${fmt(p)}") }
+          2 -> { val br = (startBr - dy / video.height).coerceIn(.02f, 1f); brMode = 0; stopLight(); window.attributes = window.attributes.also { it.screenBrightness = br }; hud("☀ ${(br * 100).toInt()}%") }
           3 -> { val mx = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC); val v = (startVol - dy / video.height * mx).toInt().coerceIn(0, mx); am.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); hud("🔊 ${v * 100 / mx}%") } } }
-      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { h.removeCallbacks(longP); if (fast) { mp.rate = speed; fast = false; mode = -1 }
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { h.removeCallbacks(longP); if (seekTarget >= 0) { seekNow(seekTarget); seekTarget = -1 }; if (fast) { mp.rate = speed; fast = false; mode = -1 }
         if (mode == 0 && e.actionMasked == MotionEvent.ACTION_UP) {
           if (panelHost.visibility == View.VISIBLE) { panelHost.visibility = View.GONE; return }
           val n = SystemClock.uptimeMillis()
@@ -251,11 +298,11 @@ class PlayerActivity : AppCompatActivity() {
     QA("mute", "🔇", "Mute", { muted = !muted; mp.volume = if (muted) 0 else boost }, { muted }),
     QA("sleep", "⏱", "Sleep Timer", { sleepP() }, { sleepOn || sleepEnd }),
     QA("ab", "A↔B", "A - B Repeat", { if (abA < 0) { abA = mp.time; hud("A set") } else if (abB < 0) { abB = mp.time; hud("B set") } else { abA = -1; abB = -1; hud("A–B cleared") } }, { abA >= 0 }),
-    QA("afx", "〰", "Audio Effect", { afxP() }, { boost > 100 }), QA("eq", "🎚", "Equalizer", { eqP() }, { eqOn }),
+    QA("afx", "〰", "Audio Effect", { afxP() }, { boost > 100 || prefs.getInt("fx_i", 0) != 0 }), QA("eq", "🎚", "Equalizer", { eqP() }, { eqOn }),
     QA("spd", "1X", "Speed", { speedP() }, { speed != 1f }), QA("shot", "📷", "Screenshot", { shot() }),
     QA("bg", "🎧", "Background Play", { bg = !bg; hud("Background play " + if (bg) "on" else "off") }, { bg }),
     QA("rot", "⟲", "Screen Rotation", { rotI = (rotI + 1) % orients.size; requestedOrientation = orients[rotI]; hud(orientNames[rotI]) }),
-    QA("mir", "⇋", "Mirror Mode", { mirror = !mirror; video.scaleX = zoom * (if (mirror) -1 else 1) }, { mirror }))
+    QA("bright", "☀", "Brightness", { brightP() }, { brMode != 0 }), QA("mir", "⇋", "Mirror Mode", { mirror = !mirror; video.scaleX = zoom * (if (mirror) -1 else 1) }, { mirror }))
   private fun renderQA() { qa.removeAllViews(); val on = prefs.getStringSet("qa", null) ?: qaList().map { it.id }.filter { it != "mir" }.toSet()
     qaList().filter { it.id in on }.forEach { q -> val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(14, 6, 14, 6); minimumWidth = 180 }
       val col = if (q.on()) T.accent(this@PlayerActivity) else -1
@@ -285,7 +332,7 @@ class PlayerActivity : AppCompatActivity() {
     openPanel("Audio Track") { radios(tr.map { it.name }, tr.indexOfFirst { it.id == mp.audioTrack }) { mp.audioTrack = tr[it].id }
       item("Open…") { pick(8) }; stepper("Audio delay", { "${mp.audioDelay / 1000} ms" }) { mp.audioDelay += it * 50000L } } }
   private fun subP() { val tr = mp.spuTracks?.toList() ?: emptyList()
-    openPanel("Subtitle") { item("📂  Open…") { pick(7) }; item("⚙  Subtitle settings") { subSetP() }; item("🎓  Learning mode: dual subtitles, tap to translate") { learnP() }; item("✨  AI subtitles from the movie's sound") { aiP() }; radios(tr.map { it.name }, tr.indexOfFirst { it.id == mp.spuTrack }) { mp.spuTrack = tr[it].id }
+    openPanel("Subtitle") { item("📂  Open…") { pick(7) }; item("⚙  Subtitle settings") { subSetP() }; item("🎓  Learning mode: dual subtitles, tap to translate") { learnP() }; item("✨  AI subtitles from the movie's sound") { aiP() }; item("🌐  Download subtitles online") { onlineSubP() }; radios(tr.map { it.name }, tr.indexOfFirst { it.id == mp.spuTrack }) { learn = false; mp.spuTrack = tr[it].id; hud("Subtitle: ${tr[it].name}") }
       stepper("Subtitle delay", { "${mp.spuDelay / 1000} ms" }) { mp.spuDelay += it * 500000L } } }
   private fun applyEq() { try { mp.setEqualizer(if (eqOn) eq else null) } catch (_: Throwable) {} }
   private fun eqP() { if (eq == null) eq = MediaPlayer.Equalizer.create()
@@ -294,7 +341,13 @@ class PlayerActivity : AppCompatActivity() {
       radios(pn, eqPreset) { eqPreset = it; eq = MediaPlayer.Equalizer.createFromPreset(it); eqOn = true; applyEq(); renderQA(); eqP() }
       slider("Preamp", -20, 20, eq!!.preAmp.toInt()) { eq!!.preAmp = it.toFloat(); applyEq() }
       for (b in 0 until MediaPlayer.Equalizer.getBandCount()) slider("${MediaPlayer.Equalizer.getBandFrequency(b).toInt()} Hz", -20, 20, eq!!.getAmp(b).toInt()) { eq!!.setAmp(b, it.toFloat()); applyEq() } } }
-  private fun afxP() { openPanel("Audio Effect") { slider("Volume boost ($boost%)", 100, 200, boost) { boost = it; if (!muted) mp.volume = it }; item("Stronger than 100% may distort sound.", 12f) } }
+  private fun afxP() { openPanel("Sound effects") {
+      radios(FX_N, prefs.getInt("fx_i", 0)) { i -> setFx(i) }
+      slider("Volume boost ($boost%)", 100, 200, boost) { boost = it; if (!muted) mp.volume = it }
+      item("Surround, voice and night modes restart the video at the same spot. Stronger than 100% may distort sound.", 12f) } }
+  private fun setFx(i: Int) { prefs.edit().putInt("fx_i", i).putString("fx_filters", FX_FILTER[i]).apply()
+    val b = FX_EQ[i]; if (b == null) { eqOn = false; applyEq() } else { if (eq == null) eq = MediaPlayer.Equalizer.create(); for (k in b.indices) if (k < MediaPlayer.Equalizer.getBandCount()) eq!!.setAmp(k, b[k].toFloat()); eqOn = true; applyEq() }
+    renderQA(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); load(idx) }
   private fun speedP() { openPanel("Speed") { slider("Playback speed ($speed x)", 25, 400, (speed * 100).toInt()) { speed = it / 100f; mp.rate = speed; renderQA() }
     listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f).forEach { s -> item("${s}x") { speed = s; mp.rate = s; renderQA(); speedP() } } } }
   private fun sleepP() { AlertDialog.Builder(this).setTitle("Sleep Timer").setItems(arrayOf("Off", "15 minutes", "30 minutes", "60 minutes", "90 minutes", "End of video")) { _, w ->
@@ -324,7 +377,7 @@ class PlayerActivity : AppCompatActivity() {
   private fun pip() { if (Build.VERSION.SDK_INT >= 26) try { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) } catch (_: Exception) {} else hud("PiP needs Android 8+") }
   override fun onUserLeaveHint() { if (mp.isPlaying && prefs.getBoolean("auto_pip", true)) pip() }
   override fun onBackPressed() { if (panelHost.visibility == View.VISIBLE) panelHost.visibility = View.GONE else super.onBackPressed() }
-  override fun onStop() { super.onStop(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); val inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode; if (!bg && !inPip) mp.pause(); if (!inPip && attached) { try { mp.detachViews() } catch (_: Throwable) {}; attached = false } }
-  override fun onStart() { super.onStart(); if (!attached && ::mp.isInitialized) { mp.attachViews(video, null, true, false); attached = true; voutSeen = false; h.postDelayed({ checkVideo(idx) }, 4500) } }
+  override fun onStop() { super.onStop(); stopLight(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); val inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode; if (!bg && !inPip) mp.pause(); if (!inPip && attached) { try { mp.detachViews() } catch (_: Throwable) {}; attached = false } }
+  override fun onStart() { super.onStart(); if (brMode == 2) applyBrightness(); if (!attached && ::mp.isInitialized) { mp.attachViews(video, null, true, false); attached = true; voutSeen = false; h.postDelayed({ checkVideo(idx) }, 4500) } }
   override fun onDestroy() { super.onDestroy(); translator?.close(); discoverers.forEach { try { it.stop(); it.release() } catch (_: Throwable) {} }; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); if (attached) { try { mp.detachViews() } catch (_: Throwable) {} }; mp.release(); lib.release() }
 }

@@ -20,6 +20,11 @@
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="magnet"/></intent-filter>
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="application/x-bittorrent"/></intent-filter>
     </activity>
+    <activity android:name=".OpenAudioActivity" android:exported="true" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="content"/><data android:scheme="file"/><data android:scheme="http"/><data android:scheme="https"/>
+        <data android:mimeType="audio/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/x-flac"/></intent-filter>
+    </activity>
     <activity android:name=".DiagActivity" android:exported="false"/>
     <activity android:name=".IptvActivity" android:exported="false"/>
     <activity android:name=".NetworkActivity" android:exported="false"/>
@@ -30,7 +35,7 @@
     <activity android:name=".PlayerActivity" android:exported="true" android:supportsPictureInPicture="true" android:launchMode="singleTop"
       android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>
-        <data android:scheme="content"/><data android:scheme="file"/><data android:scheme="http"/><data android:scheme="https"/><data android:mimeType="video/*"/></intent-filter>
+        <data android:scheme="content"/><data android:scheme="file"/><data android:scheme="http"/><data android:scheme="https"/><data android:mimeType="video/*"/><data android:mimeType="application/x-matroska"/><data android:mimeType="application/vnd.apple.mpegurl"/><data android:mimeType="application/x-mpegURL"/></intent-filter>
     </activity>
   </application>
 </manifest>

@@ -27,6 +27,6 @@ object T {
       else -> android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(mix(a, b, if (mode(c) == 0) .16f else .22f), b, b)) } }
   fun iconFor(e: String): Int = when (e) { "📁", "📂" -> R.drawable.ic_folder; "▶", "🎬" -> R.drawable.ic_play; "🎵" -> R.drawable.ic_music; "♥" -> R.drawable.ic_fav_on; "📋", "☰▶" -> R.drawable.ic_queue; "⇅" -> R.drawable.ic_sort
     "＋" -> R.drawable.ic_add; "🔍" -> R.drawable.ic_search; "🖧" -> R.drawable.ic_lan; "★" -> R.drawable.ic_star; "🗑" -> R.drawable.ic_delete; "⚙" -> R.drawable.ic_settings; "🎓" -> R.drawable.ic_cc; "🔖" -> R.drawable.ic_bookmark
-    "☰" -> R.drawable.ic_info; "➦" -> R.drawable.ic_share; "⟲" -> R.drawable.ic_rotate; "✎" -> R.drawable.ic_edit; "▣" -> R.drawable.ic_aspect; "📱" -> R.drawable.ic_home; "✨" -> R.drawable.ic_wave; "📺" -> R.drawable.ic_tv; else -> 0 }
+    "☰" -> R.drawable.ic_info; "➦" -> R.drawable.ic_share; "⟲" -> R.drawable.ic_rotate; "✎" -> R.drawable.ic_edit; "▣" -> R.drawable.ic_aspect; "📱" -> R.drawable.ic_home; "✨" -> R.drawable.ic_wave; "🌐" -> R.drawable.ic_globe; "📺" -> R.drawable.ic_tv; else -> 0 }
   fun dark(c: Int, f: Float): Int { val r = (((c shr 16) and 0xFF) * f).toInt(); val g = (((c shr 8) and 0xFF) * f).toInt(); val b = ((c and 0xFF) * f).toInt(); return (0xFF shl 24) or (r shl 16) or (g shl 8) or b }
 }

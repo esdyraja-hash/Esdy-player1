@@ -65,6 +65,7 @@ class MusicService : Service() {
   fun sleep(min: Int) { h.removeCallbacks(sleepRun); if (min > 0) h.postDelayed(sleepRun, min * 60000L) }
   private val sleepRun = Runnable { mp.pause(); refresh() }
   override fun onTaskRemoved(rootIntent: Intent?) { super.onTaskRemoved(rootIntent); if (!getSharedPreferences("esdy", 0).getBoolean("music_bg", false)) stopAll() }
+  fun stopTape() { mp.pause(); mp.time = 0; refresh() }
   fun stopAll() { @Suppress("DEPRECATION") stopForeground(true); stopSelf() }
   private fun pi(a: String) = PendingIntent.getService(this, a.hashCode(), Intent(this, MusicService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   private fun act(res: Int, t: String, a: String) = Notification.Action.Builder(Icon.createWithResource(this, res), t, pi(a)).build()

@@ -37,7 +37,7 @@ class TorrentService : Service() {
   @Volatile private var ready = false; @Volatile private var error = ""
   private lateinit var saveDir: File; private val h = Handler(Looper.getMainLooper()); private val queue = ArrayList<() -> Unit>(); private val qLock = Any()
   private val AUD = listOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma"); private val VID = listOf("mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "3gp", "ts", "m4v")
-  private val trackers = "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce"
+  private val trackers = "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Fopen.stealth.si%3A80%2Fannounce&tr=udp%3A%2F%2Ftracker.torrent.eu.org%3A451%2Fannounce&tr=udp%3A%2F%2Fexodus.desync.com%3A6969%2Fannounce&tr=udp%3A%2F%2Ftracker.openbittorrent.com%3A6969%2Fannounce&tr=udp%3A%2F%2Fopen.demonii.com%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.dler.org%3A6969%2Fannounce"
   override fun onBind(i: Intent?): IBinder? = null
 
   // Downloads are remembered, so they continue after the engine or the phone restarts.
@@ -53,6 +53,7 @@ class TorrentService : Service() {
         override fun alert(alert: Alert<*>) { if (alert.type() == AlertType.ADD_TORRENT) { val ih = (alert as AddTorrentAlert).handle().infoHash(); val hex = ih.toHex()
           synchronized(items) { if (items.none { it.hex == hex }) { items.add(Item(nextId++, ih, hex)); qAdd(hex) } } } } })
       ss.start()
+      try { val sp = ss.settings(); sp.connectionsLimit(400); sp.downloadRateLimit(0); sp.uploadRateLimit(0); sp.activeDownloads(5); sp.activeLimit(10); ss.applySettings(sp) } catch (e: Throwable) {}
       for (hex in qRead()) { try { ss.download("magnet:?xt=urn:btih:$hex$trackers", saveDir, TorrentFlags.AUTO_MANAGED) } catch (e: Throwable) {} }
       synchronized(queue) { ready = true; val q = ArrayList(queue); queue.clear(); for (f in q) { try { f() } catch (e: Throwable) { error = "Command failed: $e" } } }
     } catch (e: Throwable) { ready = false; error = "Torrent engine failed to start: $e" } }.start()
