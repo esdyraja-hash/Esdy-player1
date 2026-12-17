@@ -9,17 +9,7 @@
   </LinearLayout>
   <FrameLayout android:id="@+id/deckHost" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
   <TextView android:id="@+id/mLine" android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center" android:textColor="#FFE9C8" android:textSize="16sp" android:paddingStart="20dp" android:paddingEnd="20dp" android:maxLines="2"/>
-  <LinearLayout android:id="@+id/deckKeys" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" android:paddingStart="14dp" android:paddingEnd="14dp">
-    <TextView android:id="@+id/mCounter" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:textColor="#FFD8D8DC" android:fontFamily="monospace" android:textSize="15sp" android:paddingBottom="4dp"/>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-      <ImageView android:id="@+id/kRew" style="@style/DeckKey" android:src="@drawable/ic_rew"/>
-      <ImageView android:id="@+id/kPlay" style="@style/DeckKey" android:src="@drawable/ic_play"/>
-      <ImageView android:id="@+id/kFf" style="@style/DeckKey" android:src="@drawable/ic_ff"/>
-      <ImageView android:id="@+id/kStop" style="@style/DeckKey" android:src="@drawable/ic_stop"/>
-      <ImageView android:id="@+id/kEject" style="@style/DeckKey" android:src="@drawable/ic_eject"/>
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="VOL" android:textColor="#CCFFFFFF" android:textSize="12sp"/><SeekBar android:id="@+id/deckVol" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"/></LinearLayout>
-  </LinearLayout>
+  <FrameLayout android:id="@+id/deckPanelHost" android:layout_width="match_parent" android:layout_height="216dp" android:visibility="gone" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingBottom="4dp"/>
   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="6dp">
     <ImageView android:id="@+id/mEq" style="@style/MBtn" android:src="@drawable/ic_tune" android:scaleType="fitCenter" android:layout_height="48dp" android:padding="12dp"/>
     <TextView android:id="@+id/mAb" style="@style/MBtn" android:text="A↔B"/>
@@ -32,7 +22,7 @@
     <SeekBar android:id="@+id/mSeek" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:max="1000"/>
     <TextView android:id="@+id/mDur" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#fff" android:text="0:00"/>
   </LinearLayout>
-  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:padding="10dp">
+  <LinearLayout android:id="@+id/mainCtl" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:padding="10dp">
     <ImageView android:id="@+id/mShuf" style="@style/MBtn" android:src="@drawable/ic_shuffle" android:scaleType="fitCenter" android:layout_height="48dp" android:padding="12dp"/>
     <ImageView android:id="@+id/mPrev" style="@style/MBtn" android:src="@drawable/ic_prev" android:scaleType="fitCenter" android:layout_height="52dp" android:padding="12dp"/>
     <ImageView android:id="@+id/mPlay" style="@style/MBtn" android:src="@drawable/ic_pause" android:scaleType="fitCenter" android:layout_height="72dp" android:padding="10dp"/>

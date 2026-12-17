@@ -12,7 +12,7 @@ object SubDl {
   class Hit(val name: String, val lang: String, val url: String, val source: String = "")
   /** Asks every available service and joins the answers. Fails only if all of them fail. */
   fun searchAll(key: String, query: String, lang: String): List<Hit> { val all = ArrayList<Hit>(); val errors = ArrayList<String>()
-    try { all.addAll(podnapisi(query, lang)) } catch (e: Throwable) { errors.add("Podnapisi: " + (e.message ?: e.javaClass.simpleName)) }
+    try { all.addAll(podnapisi(query, lang)) } catch (e: Throwable) { val msg = e.message ?: e.javaClass.simpleName; errors.add("Podnapisi: " + (if (msg.contains("resolve host")) "this network cannot reach the site. Turn on Private DNS (dns.google) in Android settings, or add a SubDL key." else msg)) }
     if (key.isNotEmpty()) { try { all.addAll(search(key, query, lang)) } catch (e: Throwable) { errors.add("SubDL: " + (e.message ?: e.javaClass.simpleName)) } }
     if (all.isEmpty() && errors.isNotEmpty()) throw Exception(errors.joinToString("\n"))
     return all }
