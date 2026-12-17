@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.*
 import org.videolan.libvlc.LibVLC
@@ -25,6 +28,7 @@ class MusicService : Service() {
   private lateinit var lib: LibVLC; private lateinit var mp: MediaPlayer; private var pfd: ParcelFileDescriptor? = null; private val h = Handler(Looper.getMainLooper())
   var uris = listOf<String>(); var names = listOf<String>(); var artists = listOf<String>(); var idx = 0
   var eqIdx = -1; var shuffle = false; var loop = 0; var abA = -1L; private var abB = -1L; private var eq: MediaPlayer.Equalizer? = null
+  private var session: MediaSession? = null
   val hasMedia: Boolean get() = uris.isNotEmpty()
   val title: String get() = names.getOrElse(idx) { "" }
   val artist: String get() = artists.getOrElse(idx) { "" }
@@ -35,8 +39,24 @@ class MusicService : Service() {
   var rate: Float get() = mp.rate; set(v) { mp.rate = v }
   override fun onBind(i: Intent?): IBinder? = null
   private val abLoop = object : Runnable { override fun run() { if (abA >= 0 && abB >= 0 && mp.time >= abB) mp.time = abA; h.postDelayed(this, 300) } }
+  /** Lock-screen card and headphone / Bluetooth buttons. */
+  private fun initSession() { try { val s = MediaSession(this, "ESDY")
+      @Suppress("DEPRECATION") s.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+      s.setCallback(object : MediaSession.Callback() {
+        override fun onPlay() { if (!mp.isPlaying) toggle() }
+        override fun onPause() { if (mp.isPlaying) toggle() }
+        override fun onSkipToNext() { next() }
+        override fun onSkipToPrevious() { prev() }
+        override fun onSeekTo(pos: Long) { seekTo(pos); refresh() }
+        override fun onStop() { stopAll() } })
+      s.isActive = true; session = s } catch (_: Throwable) {} }
+  private fun updateSession() { val s = session ?: return; try {
+      val st = if (mp.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+      s.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_STOP)
+        .setState(st, mp.time, if (mp.isPlaying) mp.rate else 0f, SystemClock.elapsedRealtime()).build())
+      s.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_ARTIST, artist).putLong(MediaMetadata.METADATA_KEY_DURATION, mp.length).build()) } catch (_: Throwable) {} }
   override fun onCreate() { super.onCreate(); instance = this; lib = LibVLC(this, arrayListOf("--no-video")); mp = MediaPlayer(lib)
-    mp.setEventListener { e -> if (e.type == MediaPlayer.Event.EndReached) h.post { onEnd() } }; h.postDelayed(abLoop, 300)
+    initSession(); mp.setEventListener { e -> if (e.type == MediaPlayer.Event.EndReached) h.post { onEnd() } }; h.postDelayed(abLoop, 300)
     if (Build.VERSION.SDK_INT >= 26) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(NotificationChannel(CH, "Music playback", NotificationManager.IMPORTANCE_LOW)) }
   override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
     val it2 = i ?: return START_NOT_STICKY
@@ -69,14 +89,14 @@ class MusicService : Service() {
   fun stopAll() { @Suppress("DEPRECATION") stopForeground(true); stopSelf() }
   private fun pi(a: String) = PendingIntent.getService(this, a.hashCode(), Intent(this, MusicService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   private fun act(res: Int, t: String, a: String) = Notification.Action.Builder(Icon.createWithResource(this, res), t, pi(a)).build()
-  private fun notif(): Notification {
+  private fun notif(): Notification { updateSession()
     val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CH) else Notification.Builder(this)
     return b.setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(title).setContentText(artist.ifEmpty { "ESDY HQ Player" }).setOngoing(mp.isPlaying)
       .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MusicActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
       .addAction(act(android.R.drawable.ic_media_previous, "Previous", "prev"))
       .addAction(act(if (mp.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, "Play/Pause", "toggle"))
       .addAction(act(android.R.drawable.ic_media_next, "Next", "next")).addAction(act(android.R.drawable.ic_menu_close_clear_cancel, "Stop", "stop"))
-      .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2)).build()
+      .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2).also { st -> session?.let { st.setMediaSession(it.sessionToken) } }).build()
   }
-  override fun onDestroy() { super.onDestroy(); instance = null; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); mp.release(); lib.release() }
+  override fun onDestroy() { super.onDestroy(); instance = null; try { session?.release() } catch (_: Throwable) {}; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); mp.release(); lib.release() }
 }

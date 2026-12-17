@@ -46,6 +46,11 @@ private val FX_FILTER = listOf("", "stereo_widen", "normvol", "", "", "compresso
 private val ICONS = mapOf("night" to R.drawable.ic_moon, "cust" to R.drawable.ic_edit, "shuf" to R.drawable.ic_shuffle, "loop" to R.drawable.ic_repeat, "mute" to R.drawable.ic_mute, "sleep" to R.drawable.ic_timer, "afx" to R.drawable.ic_wave, "eq" to R.drawable.ic_tune, "shot" to R.drawable.ic_camera, "bg" to R.drawable.ic_headset, "rot" to R.drawable.ic_rotate, "mir" to R.drawable.ic_flip, "bright" to R.drawable.ic_brightness)
 
 class PlayerActivity : AppCompatActivity() {
+  companion object { var current: PlayerActivity? = null }
+  private var picking = false; private var resumeAfterPick = false
+  /** Called when a newer player window opens, so two movies can never play at once. */
+  fun forceStop() { try { if (::mp.isInitialized) mp.stop() } catch (_: Throwable) {}; finish() }
+  private fun checkPipGone() { if (!isDestroyed && !isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) { try { mp.stop() } catch (_: Throwable) {}; finish() } }
   private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
   private class QA(val id: String, val icon: String, val label: String, val act: () -> Unit, val on: () -> Boolean = { false })
   private lateinit var lib: LibVLC; private lateinit var mp: MediaPlayer; private lateinit var am: AudioManager
@@ -73,7 +78,8 @@ class PlayerActivity : AppCompatActivity() {
     override fun onScale(d: ScaleGestureDetector): Boolean { zoom = (zoom * d.scaleFactor).coerceIn(1f, 4f); video.scaleX = zoom * (if (mirror) -1 else 1); video.scaleY = zoom; hud("${(zoom * 100).toInt()}%"); return true } }) }
 
   override fun onCreate(b: Bundle?) {
-    super.onCreate(b); if (getSharedPreferences("esdy", 0).getBoolean("keep_on", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // screen stays awake while playing
+    super.onCreate(b); current?.takeIf { it !== this }?.forceStop(); current = this
+    if (getSharedPreferences("esdy", 0).getBoolean("keep_on", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)   // screen stays awake while playing
     setContentView(R.layout.activity_player); requestedOrientation = orients[0]; immersive()
     am = getSystemService(AUDIO_SERVICE) as AudioManager
     MusicService.instance?.pause()
@@ -166,19 +172,18 @@ class PlayerActivity : AppCompatActivity() {
   private fun cleanTitle(n: String): String = n.substringBeforeLast('.').replace(Regex("[._\\-]+"), " ").replace(Regex("(?i)\\b(480p|720p|1080p|2160p|4k|hdrip|webrip|web dl|bluray|brrip|x264|x265|hevc|aac|esub|hq)\\b.*$"), "").trim()
   private fun onlineSubP() { val q = prefs.getString("os_q", null) ?: cleanTitle(names.getOrElse(idx) { "" })
     openPanel("Download subtitles") {
-      item("Finds subtitles on OpenSubtitles. It needs your free account and API key: Settings, then Online services.", 12f)
+      item("Searches Podnapisi and SubDL. Nothing to sign in to.", 12f)
       item("Search for  ·  $q") { textDlg("Search for", "os_q", false, q) { onlineSubP() } }
       item("Language  ·  ${OS_LANG_N[prefs.getInt("os_lang_i", 0)]}") { AlertDialog.Builder(this@PlayerActivity).setTitle("Subtitle language").setSingleChoiceItems(OS_LANG_N.toTypedArray(), prefs.getInt("os_lang_i", 0)) { d, w -> prefs.edit().putInt("os_lang_i", w).apply(); d.dismiss(); onlineSubP() }.show() }
       item("Search now") { osSearch(q) } } }
-  private fun osSearch(q: String) { val key = prefs.getString("os_key", "") ?: ""; if (key.isEmpty()) { hud("Add your OpenSubtitles API key in Settings first"); return }
+  private fun osKey(): String = (prefs.getString("os_key", "") ?: "").ifEmpty { getString(R.string.subdl_key) }
+  private fun osSearch(q: String) { val key = osKey()
     val lang = OS_LANG_V[prefs.getInt("os_lang_i", 0)]; panelHost.visibility = View.GONE; hud("Searching…")
-    Thread { try { val hits = OpenSubs.search(key, q, lang)
-        runOnUiThread { if (hits.isEmpty()) hud("No subtitles found. Try a shorter search.") else AlertDialog.Builder(this).setTitle("Choose a subtitle").setItems(hits.map { "${it.name}  ·  ${it.lang}  ·  ↓${it.downloads}" }.toTypedArray()) { _, i -> osGet(hits[i]) }.show() } }
+    Thread { try { val hits = SubDl.searchAll(key, q, lang)
+        runOnUiThread { if (hits.isEmpty()) hud("No subtitles found. Try a shorter search.") else AlertDialog.Builder(this).setTitle("Choose a subtitle").setItems(hits.map { "${it.name}  ·  ${it.lang}  ·  ${it.source}" }.toTypedArray()) { _, i -> osGet(hits[i]) }.show() } }
       catch (e: Throwable) { runOnUiThread { AlertDialog.Builder(this).setTitle("Search failed").setMessage(e.message ?: e.toString()).setPositiveButton("OK", null).show() } } }.start() }
-  private fun osGet(hit: OpenSubs.Hit) { val key = prefs.getString("os_key", "") ?: ""; val user = prefs.getString("os_user", "") ?: ""; val pass = prefs.getString("os_pass", "") ?: ""
-    if (user.isEmpty() || pass.isEmpty()) { hud("Add your OpenSubtitles username and password in Settings first"); return }
-    hud("Downloading…"); val out = java.io.File(filesDir, "os_" + hit.fileId + ".srt")
-    Thread { try { OpenSubs.download(key, user, pass, hit.fileId, out); runOnUiThread { learn = false; mp.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(out), true); hud("Subtitle added") } }
+  private fun osGet(hit: SubDl.Hit) { hud("Downloading…")
+    Thread { try { val f = SubDl.download(hit.url, filesDir, "sub_" + Math.abs(hit.url.hashCode())); runOnUiThread { learn = false; mp.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true); hud("Subtitle added") } }
       catch (e: Throwable) { runOnUiThread { AlertDialog.Builder(this).setTitle("Download failed").setMessage(e.message ?: e.toString()).setPositiveButton("OK", null).show() } } }.start() }
   // ---------- AI subtitles (speech to text)
   private fun applyAiSubs(srt: String) { subA = Subs.parse(srt, "x.srt"); if (!learn) { learn = true; prevSpu = mp.spuTrack }; mp.spuTrack = -1; curA = "" }
@@ -323,7 +328,7 @@ class PlayerActivity : AppCompatActivity() {
     r.addView(Button(this@PlayerActivity).apply { this.text = "−"; setOnClickListener { d(-1); v.text = text() } }); r.addView(v); r.addView(Button(this@PlayerActivity).apply { this.text = "+"; setOnClickListener { d(1); v.text = text() } }); addView(r) }
   private fun LinearLayout.slider(label: String, min: Int, max: Int, cur: Int, cb: (Int) -> Unit) { addView(TextView(this@PlayerActivity).apply { text = label; setTextColor(0xFF9A9A9A.toInt()); textSize = 13f })
     addView(SeekBar(this@PlayerActivity).apply { this.max = max - min; progress = cur - min; setOnSeekBarChangeListener(onSeek { p, u -> if (u) cb(p + min) }) }) }
-  private fun pick(code: Int) = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), code)
+  private fun pick(code: Int) { picking = true; resumeAfterPick = mp.isPlaying; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), code) }
   override fun onActivityResult(r: Int, c: Int, d: Intent?) { val u = d?.data ?: return; try { contentResolver.takePersistableUriPermission(u, 1) } catch (_: Exception) {}
     if (r == 7) { mp.addSlave(IMedia.Slave.Type.Subtitle, u, true); hud("Subtitle loaded") } else if (r == 8) { mp.addSlave(IMedia.Slave.Type.Audio, u, true); hud("Audio loaded") } else if (r == 11 || r == 12) loadOwnSub(u, r == 11) }
 
@@ -363,7 +368,15 @@ class PlayerActivity : AppCompatActivity() {
     item("☰▶  Playing Queue") { queueP() }; item("▣  Aspect Ratio: ${scaleNames[aspI]}") { aspI = (aspI + 1) % scales.size; mp.videoScale = scales[aspI]; moreP() }
     item("🔖  Bookmark") { bmP() }; item("☰  Information") { infoP() }; item("➦  Share") { share() }
     item("⟲  Screen rotation: ${orientNames[rotI]}") { rotI = (rotI + 1) % orients.size; requestedOrientation = orients[rotI]; moreP() }
+    item("⏱  Go to time") { gotoP() }; item("☰  Chapters") { chaptersP() }
+    item("▮▮  Next frame (video pauses)") { try { mp.pause(); mp.javaClass.getMethod("nextFrame").invoke(mp) } catch (_: Throwable) { hud("Frame step is not available here") } }
     item("✎  Customise shortcuts") { custP() } } }
+  private fun gotoP() { val et = EditText(this); et.hint = "h:mm:ss or mm:ss"; et.inputType = android.text.InputType.TYPE_CLASS_DATETIME or android.text.InputType.TYPE_DATETIME_VARIATION_TIME
+    AlertDialog.Builder(this).setTitle("Go to time").setView(et).setPositiveButton("Go") { _, _ -> val parts = et.text.toString().trim().split(":").mapNotNull { it.trim().toLongOrNull() }
+      if (parts.isEmpty() || parts.size > 3) hud("Type the time like 1:23:45") else { var sec = 0L; for (x in parts) sec = sec * 60 + x; seekNow(sec * 1000); panelHost.visibility = View.GONE } }.setNegativeButton("Cancel", null).show() }
+  private fun chaptersP() { val ch = try { mp.getChapters(-1) } catch (_: Throwable) { null }
+    openPanel("Chapters") { if (ch == null || ch.isEmpty()) item("This video has no chapters.") else ch.forEachIndexed { i, c -> val nm = if (c.name.isNullOrEmpty()) "Chapter ${i + 1}" else c.name
+        item("${i + 1}.  $nm   ·   ${fmt(c.timeOffset)}") { seekNow(c.timeOffset); panelHost.visibility = View.GONE } } } }
   private fun queueP() { openPanel("Playing Queue") { uris.indices.forEach { i -> item("${i + 1}. ${names.getOrElse(i) { "" }}") { load(i); panelHost.visibility = View.GONE }.also { if (i == idx) it.setTextColor(T.accent(this@PlayerActivity)) } } } }
   private fun bmP() { val k = "bm:" + uris[idx]; val l = (prefs.getString(k, "") ?: "").split(",").filter { it.isNotBlank() }.map { it.toLong() }.toMutableList()
     openPanel("Bookmark") { item("＋  Add at ${fmt(mp.time)}") { l += mp.time; prefs.edit().putString(k, l.joinToString(",")).apply(); bmP() }; l.forEach { t -> item("🔖  ${fmt(t)}") { mp.time = t; panelHost.visibility = View.GONE } } } }
@@ -377,7 +390,8 @@ class PlayerActivity : AppCompatActivity() {
   private fun pip() { if (Build.VERSION.SDK_INT >= 26) try { enterPictureInPictureMode(PictureInPictureParams.Builder().build()) } catch (_: Exception) {} else hud("PiP needs Android 8+") }
   override fun onUserLeaveHint() { if (mp.isPlaying && prefs.getBoolean("auto_pip", true)) pip() }
   override fun onBackPressed() { if (panelHost.visibility == View.VISIBLE) panelHost.visibility = View.GONE else super.onBackPressed() }
-  override fun onStop() { super.onStop(); stopLight(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); val inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode; if (!bg && !inPip) mp.pause(); if (!inPip && attached) { try { mp.detachViews() } catch (_: Throwable) {}; attached = false } }
-  override fun onStart() { super.onStart(); if (brMode == 2) applyBrightness(); if (!attached && ::mp.isInitialized) { mp.attachViews(video, null, true, false); attached = true; voutSeen = false; h.postDelayed({ checkVideo(idx) }, 4500) } }
-  override fun onDestroy() { super.onDestroy(); translator?.close(); discoverers.forEach { try { it.stop(); it.release() } catch (_: Throwable) {} }; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); if (attached) { try { mp.detachViews() } catch (_: Throwable) {} }; mp.release(); lib.release() }
+  override fun onStop() { super.onStop(); stopLight(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); val inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode; if (!bg && !inPip) mp.pause(); if (!inPip && !picking && attached) { try { mp.detachViews() } catch (_: Throwable) {}; attached = false }
+    if (inPip) { h.postDelayed({ checkPipGone() }, 900); h.postDelayed({ checkPipGone() }, 2500) } }
+  override fun onStart() { super.onStart(); if (brMode == 2) applyBrightness(); if (picking) { picking = false; if (resumeAfterPick) { resumeAfterPick = false; try { mp.play() } catch (_: Throwable) {} } }; if (!attached && ::mp.isInitialized) { mp.attachViews(video, null, true, false); attached = true; voutSeen = false; h.postDelayed({ checkVideo(idx) }, 4500) } }
+  override fun onDestroy() { super.onDestroy(); if (current === this) current = null; translator?.close(); discoverers.forEach { try { it.stop(); it.release() } catch (_: Throwable) {} }; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); if (attached) { try { mp.detachViews() } catch (_: Throwable) {} }; mp.release(); lib.release() }
 }
