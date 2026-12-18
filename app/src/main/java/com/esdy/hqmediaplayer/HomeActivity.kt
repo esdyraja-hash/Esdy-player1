@@ -55,17 +55,23 @@ class HomeActivity : AppCompatActivity() {
     chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Download") { downloadDlg() }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
     gate { start() }; maybeWelcome(); showCrash()
   }
-  private fun gate(f: () -> Unit) { val pin = prefs.getString("pin", null); if (pin == null || unlocked) { f(); return }
+  private fun gate(f: () -> Unit) { if (!Pin.isSet(prefs) || unlocked) { f(); return }
     val et = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD; hint = "PIN" }
     AlertDialog.Builder(this).setTitle("Enter PIN").setView(et).setCancelable(false).setPositiveButton("OK") { _, _ ->
-      if (et.text.toString() == pin) { unlocked = true; f() } else { Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show(); gate(f) } }.setNegativeButton("Exit") { _, _ -> finish() }.show() }
+      if (Pin.check(prefs, et.text.toString())) { unlocked = true; f() } else { Toast.makeText(this, Pin.failText(prefs), Toast.LENGTH_SHORT).show(); gate(f) } }.setNegativeButton("Exit") { _, _ -> finish() }.show() }
   private fun start() {
-    val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    val perms = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS) else if (Build.VERSION.SDK_INT <= 28) arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     if (perms.all { checkSelfPermission(it) == 0 }) load() else requestPermissions(perms, 2)
   }
   override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { load() }
   override fun onResume() { super.onResume(); if (themeKey() != appliedKey) { recreate(); return }; load(); tickMini() }
   override fun onPause() { super.onPause(); h.removeCallbacksAndMessages(null) }
+  // The lock closes again when the app has been away for two minutes (moving between our own screens does not count).
+  private var leftAt = 0L; private var ownNav = false
+  override fun startActivity(i: Intent?) { ownNav = true; super.startActivity(i) }
+  @Suppress("DEPRECATION") override fun startActivityForResult(i: Intent?, code: Int, o: android.os.Bundle?) { ownNav = true; super.startActivityForResult(i, code, o) }
+  override fun onStop() { super.onStop(); leftAt = if (ownNav) 0L else android.os.SystemClock.uptimeMillis() }
+  override fun onStart() { super.onStart(); if (leftAt > 0 && Pin.isSet(prefs) && android.os.SystemClock.uptimeMillis() - leftAt > 120000) { unlocked = false; gate { load() } }; ownNav = false; leftAt = 0 }
   override fun onActivityResult(r: Int, c: Int, d: Intent?) { if (r == 77) { if (c == RESULT_OK) { Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show(); load() }; return }; val u = d?.data ?: return
     if (r == 21) { sendToTorrent(Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/x-bittorrent").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); return }
     try { contentResolver.takePersistableUriPermission(u, 1) } catch (_: Exception) {}; startActivity(Intent(this, PlayerActivity::class.java).setData(u)) }

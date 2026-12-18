@@ -32,12 +32,12 @@ class SettingsActivity : AppCompatActivity() {
     sw("Double-tap to skip", "Double-tap the left or right side", "g_dbl"); sw("Pinch to zoom", "Pinch with two fingers", "g_zoom"); sw("Press and hold for 2x speed", "Hold your finger on the video", "g_long")
     row("Skip step", "${prefs.getInt("seek_step", 10)} seconds") { AlertDialog.Builder(this).setTitle("Skip step").setItems(arrayOf("5 seconds", "10 seconds", "20 seconds", "30 seconds")) { _, w -> prefs.edit().putInt("seek_step", intArrayOf(5, 10, 20, 30)[w]).apply(); build() }.show() }
     sec("Online services")
-    row("AI subtitles: API key", if ((prefs.getString("ai_key", "") ?: "").isEmpty()) "Not set. Tap to paste your key" else "Saved") { textPref("AI speech API key", "ai_key", true, "") }
+    row("AI subtitles: API key", if (Secrets.get(prefs, "ai_key").isEmpty()) "Not set. Tap to paste your key" else "Saved") { textPref("AI speech API key", "ai_key", true, "") }
     row("AI subtitles: service address", prefs.getString("ai_url", "https://api.openai.com/v1/audio/transcriptions") ?: "") { textPref("Service address", "ai_url", false, "https://api.openai.com/v1/audio/transcriptions") }
     row("AI subtitles: model", prefs.getString("ai_model", "whisper-1") ?: "") { textPref("Model name", "ai_model", false, "whisper-1") }
-    row("Subtitle download: SubDL key (optional)", if ((prefs.getString("os_key", "") ?: "").isEmpty()) "Not needed. Podnapisi works without a key" else "Saved") { textPref("SubDL API key (optional)", "os_key", true, "") }
+    row("Subtitle download: SubDL key (optional)", if (Secrets.get(prefs, "os_key").isEmpty()) "Not needed. Podnapisi works without a key" else "Saved") { textPref("SubDL API key (optional)", "os_key", true, "") }
     sec("My lists"); row("Removed songs and videos", "${MediaOps.hidden(this).size} hidden. Tap to bring them all back") { MediaOps.restoreAll(this); Toast.makeText(this, "All items are back", Toast.LENGTH_SHORT).show(); build() }
-    sec("Privacy"); row("App lock PIN", if (prefs.getString("pin", null) == null) "Off" else "On") { pinDlg() }
+    sec("Privacy"); row("App lock PIN", if (!Pin.isSet(prefs)) "Off" else "On") { pinDlg() }
     val hid = prefs.getStringSet("hidden", emptySet()) ?: emptySet<String>(); row("Hidden folders", "${hid.size} hidden") { hideDlg() }
     sec("Help"); row("Use as my only player", "Opens Android's default apps settings. Choose ESDY for videos and music.") { try { startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e: Exception) {} }; row("Check online features", "Test internet, downloads and the torrent engine") { startActivity(android.content.Intent(this, DiagActivity::class.java)) }; row("Help and tips", "How to use the player") { AlertDialog.Builder(this).setTitle("Tips").setMessage(T.TIPS).setPositiveButton("Close", null).show() }
     sec("About"); row("ESDY HQ Media Player", "Version 3.0") {}
@@ -46,8 +46,8 @@ class SettingsActivity : AppCompatActivity() {
   }
   private fun cardBg() = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(T.card(this@SettingsActivity)) }
   private fun lp() = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(3), dp(12), dp(3)) }
-  private fun textPref(title: String, key: String, secret: Boolean, def: String) { val et = EditText(this); et.setText(prefs.getString(key, def)); if (secret) et.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-    AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("Save") { _, _ -> prefs.edit().putString(key, et.text.toString().trim()).apply(); build() }.setNegativeButton("Cancel", null).show() }
+  private fun textPref(title: String, key: String, secret: Boolean, def: String) { val et = EditText(this); et.setText(if (secret) Secrets.get(prefs, key) else prefs.getString(key, def)); if (secret) et.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+    AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("Save") { _, _ -> if (secret) Secrets.put(prefs, key, et.text.toString().trim()) else prefs.edit().putString(key, et.text.toString().trim()).apply(); build() }.setNegativeButton("Cancel", null).show() }
   private fun pickPref(title: String, names: List<String>, key: String) { AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names.toTypedArray(), prefs.getInt(key, 0)) { d, w -> prefs.edit().putInt(key, w).apply(); d.dismiss(); recreate() }.show() }
   private fun sec(t: String) { box.addView(TextView(this).apply { text = t; textSize = 13f; setTextColor(T.accent(this@SettingsActivity)); setPadding(dp(18), dp(20), dp(18), dp(4)) }) }
   private fun row(t: String, s: String, f: () -> Unit) {
@@ -60,11 +60,11 @@ class SettingsActivity : AppCompatActivity() {
     r.addView(c); r.addView(SwitchCompat(this).apply { isChecked = prefs.getBoolean(key, def); setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean(key, on).apply() } }); box.addView(r, lp()) }
   private fun ask(title: String, cb: (String) -> Unit) { val et = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
     AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("OK") { _, _ -> cb(et.text.toString()) }.setNegativeButton("Cancel", null).show() }
-  private fun setPin() { ask("New PIN (4 to 8 digits)") { p -> if (p.length in 4..8) { prefs.edit().putString("pin", p).apply(); build() } else Toast.makeText(this, "PIN must be 4 to 8 digits", Toast.LENGTH_SHORT).show() } }
-  private fun pinDlg() { val cur = prefs.getString("pin", null)
-    if (cur == null) { setPin(); return }
+  private fun setPin() { ask("New PIN (4 to 8 digits)") { p -> if (p.length in 4..8) { Pin.set(prefs, p); build() } else Toast.makeText(this, "PIN must be 4 to 8 digits", Toast.LENGTH_SHORT).show() } }
+  private fun pinDlg() {
+    if (!Pin.isSet(prefs)) { setPin(); return }
     AlertDialog.Builder(this).setItems(arrayOf("Change PIN", "Remove PIN")) { _, w -> ask("Enter current PIN") { c ->
-      if (c != cur) Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show() else if (w == 0) setPin() else { prefs.edit().remove("pin").apply(); build() } } }.show() }
+      if (!Pin.check(prefs, c)) Toast.makeText(this, Pin.failText(prefs), Toast.LENGTH_SHORT).show() else if (w == 0) setPin() else { Pin.clear(prefs); build() } } }.show() }
   private fun hideDlg() { val names = intent.getStringArrayListExtra("folders") ?: arrayListOf(); val hid = (prefs.getStringSet("hidden", emptySet()) ?: emptySet<String>()).toMutableSet()
     if (names.isEmpty()) { Toast.makeText(this, "No folders found yet", Toast.LENGTH_SHORT).show(); return }
     AlertDialog.Builder(this).setTitle("Hide folders").setMultiChoiceItems(names.toTypedArray(), BooleanArray(names.size) { names[it] in hid }) { _, i, c -> if (c) hid.add(names[i]) else hid.remove(names[i]) }

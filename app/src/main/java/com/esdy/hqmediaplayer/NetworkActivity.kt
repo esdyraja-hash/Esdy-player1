@@ -28,9 +28,9 @@ class NetworkActivity : AppCompatActivity() {
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = T.bgDrawable(this@NetworkActivity); setPadding(0, dp(30), 0, 0) }
     head = TextView(this).apply { textSize = 22f; setTextColor(T.text(this@NetworkActivity)); setPadding(dp(18), dp(12), dp(18), dp(12)); setOnClickListener { onBackPressed() } }
     lv = ListView(this); root.addView(head); root.addView(lv, LinearLayout.LayoutParams(-1, -1)); setContentView(root)
-    lib = LibVLC(this, arrayListOf("--no-drop-late-frames")); showServers()
+    lib = LibVLC(this, arrayListOf<String>()); showServers()
   }
-  private fun servers(): JSONArray = try { JSONArray(prefs.getString("servers", "[]")) } catch (e: Exception) { JSONArray() }
+  private fun servers(): JSONArray = try { JSONArray(Secrets.get(prefs, "servers").ifEmpty { "[]" }) } catch (e: Exception) { JSONArray() }
   private fun labeled(l: List<String>) = object : ArrayAdapter<String>(this@NetworkActivity, android.R.layout.simple_list_item_1, l) {
     override fun getView(p: Int, v: View?, g: ViewGroup): View { val t = super.getView(p, v, g) as TextView; val raw = getItem(p) ?: ""; val res = T.iconFor(raw.substringBefore("  ")); t.text = if (res != 0) raw.substringAfter("  ") else raw
       t.setTextColor(T.text(this@NetworkActivity)); t.textSize = 16f; t.setPadding(dp(18), dp(14), dp(18), dp(14)); t.compoundDrawablePadding = dp(14)
@@ -41,7 +41,7 @@ class NetworkActivity : AppCompatActivity() {
     lv.adapter = labeled(labels)
     lv.setOnItemClickListener { _, _, i, _ -> when (i) { 0 -> addServer(); 1 -> urlDlg(); 2 -> discover(); else -> browse(a.getJSONObject(i - 3).getString("u")) } }
     lv.setOnItemLongClickListener { _, _, i, _ -> if (i >= 3) AlertDialog.Builder(this).setTitle("Remove this server?").setPositiveButton("Remove") { _, _ ->
-      val na = JSONArray(); for (k in 0 until a.length()) if (k != i - 3) na.put(a.getJSONObject(k)); prefs.edit().putString("servers", na.toString()).apply(); showServers() }.setNegativeButton("Cancel", null).show(); true }
+      val na = JSONArray(); for (k in 0 until a.length()) if (k != i - 3) na.put(a.getJSONObject(k)); Secrets.put(prefs, "servers", na.toString()); showServers() }.setNegativeButton("Cancel", null).show(); true }
   }
   private fun browse(uri: String) { inServers = false; if (stack.isEmpty() || stack.last() != uri) stack.add(uri)
     val u = Uri.parse(uri); head.text = "←   " + (u.lastPathSegment ?: u.host ?: "Network"); items.clear(); show(); browser?.release()
@@ -72,7 +72,7 @@ class NetworkActivity : AppCompatActivity() {
       var url = u.text.toString().trim()
       if (url.isNotEmpty() && "://" in url) {
         if (us.text.isNotBlank()) url = url.replaceFirst("://", "://" + Uri.encode(us.text.toString()) + (if (pw.text.isNotEmpty()) ":" + Uri.encode(pw.text.toString()) else "") + "@")
-        val a = servers(); a.put(JSONObject().put("n", n.text.toString().ifBlank { u.text.toString().trim() }).put("u", url)); prefs.edit().putString("servers", a.toString()).apply(); showServers()
+        val a = servers(); a.put(JSONObject().put("n", n.text.toString().ifBlank { u.text.toString().trim() }).put("u", url)); Secrets.put(prefs, "servers", a.toString()); showServers()
       } else Toast.makeText(this, "The address must start with smb:// or ftp://", Toast.LENGTH_LONG).show() }.setNegativeButton("Cancel", null).show() }
   private fun openUrl(u0: String) { val u = M3u.fixUrl(u0); if (M3u.isPlaylistUrl(u)) startActivity(Intent(this, IptvActivity::class.java).putExtra("open_url", u)) else startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(u))) }
   private fun urlDlg() { val et = EditText(this); et.hint = "https://…/video.mkv"

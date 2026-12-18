@@ -176,7 +176,7 @@ class PlayerActivity : AppCompatActivity() {
       item("Search for  ·  $q") { textDlg("Search for", "os_q", false, q) { onlineSubP() } }
       item("Language  ·  ${OS_LANG_N[prefs.getInt("os_lang_i", 0)]}") { AlertDialog.Builder(this@PlayerActivity).setTitle("Subtitle language").setSingleChoiceItems(OS_LANG_N.toTypedArray(), prefs.getInt("os_lang_i", 0)) { d, w -> prefs.edit().putInt("os_lang_i", w).apply(); d.dismiss(); onlineSubP() }.show() }
       item("Search now") { osSearch(q) } } }
-  private fun osKey(): String = (prefs.getString("os_key", "") ?: "").ifEmpty { getString(R.string.subdl_key) }
+  private fun osKey(): String = Secrets.get(prefs, "os_key").ifEmpty { getString(R.string.subdl_key) }
   private fun osSearch(q: String) { val key = osKey()
     val lang = OS_LANG_V[prefs.getInt("os_lang_i", 0)]; panelHost.visibility = View.GONE; hud("Searching…")
     Thread { try { val hits = SubDl.searchAll(key, q, lang)
@@ -187,19 +187,19 @@ class PlayerActivity : AppCompatActivity() {
       catch (e: Throwable) { runOnUiThread { AlertDialog.Builder(this).setTitle("Download failed").setMessage(e.message ?: e.toString()).setPositiveButton("OK", null).show() } } }.start() }
   // ---------- AI subtitles (speech to text)
   private fun applyAiSubs(srt: String) { subA = Subs.parse(srt, "x.srt"); if (!learn) { learn = true; prevSpu = mp.spuTrack }; mp.spuTrack = -1; curA = "" }
-  private fun textDlg(title: String, key: String, secret: Boolean, def: String, after: () -> Unit = { aiP() }) { val et = EditText(this); et.setText(prefs.getString(key, def)); if (secret) et.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-    AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("Save") { _, _ -> prefs.edit().putString(key, et.text.toString().trim()).apply(); after() }.setNegativeButton("Cancel", null).show() }
+  private fun textDlg(title: String, key: String, secret: Boolean, def: String, after: () -> Unit = { aiP() }) { val et = EditText(this); et.setText(if (secret) Secrets.get(prefs, key) else prefs.getString(key, def)); if (secret) et.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+    AlertDialog.Builder(this).setTitle(title).setView(et).setPositiveButton("Save") { _, _ -> if (secret) Secrets.put(prefs, key, et.text.toString().trim()) else prefs.edit().putString(key, et.text.toString().trim()).apply(); after() }.setNegativeButton("Cancel", null).show() }
   private fun aiP() { val saved = AiSubs.cacheFile(this, uris[idx])
     openPanel("AI subtitles") {
       item("Makes subtitles from the movie's sound using an online speech service that you choose. The sound of the movie is sent to that service, and it needs your own account key. Only AAC audio is supported.", 12f)
-      item("API key  ·  ${if ((prefs.getString("ai_key", "") ?: "").isEmpty()) "not set" else "saved"}") { textDlg("API key", "ai_key", true, "") }
+      item("API key  ·  ${if (Secrets.get(prefs, "ai_key").isEmpty()) "not set" else "saved"}") { textDlg("API key", "ai_key", true, "") }
       item("Service address  ·  ${prefs.getString("ai_url", AI_URL)}") { textDlg("Service address", "ai_url", false, AI_URL) }
       item("Model  ·  ${prefs.getString("ai_model", "whisper-1")}") { textDlg("Model name", "ai_model", false, "whisper-1") }
       item("Language  ·  ${AI_LANG_N[prefs.getInt("ai_lang_i", 0)]}") { AlertDialog.Builder(this@PlayerActivity).setTitle("Language of the speech").setSingleChoiceItems(AI_LANG_N.toTypedArray(), prefs.getInt("ai_lang_i", 0)) { d, w -> prefs.edit().putInt("ai_lang_i", w).apply(); d.dismiss(); aiP() }.show() }
       item("Create subtitles from here") { aiRun(mp.time) }
       item("Create subtitles for the whole movie") { aiRun(0L) }
       if (saved.exists()) item("Use the subtitles saved for this video") { applyAiSubs(saved.readText()); hud("Saved subtitles loaded"); panelHost.visibility = View.GONE } } }
-  private fun aiRun(fromMs: Long) { val key = prefs.getString("ai_key", "") ?: ""; if (key.isEmpty()) { hud("Add your API key first"); return }
+  private fun aiRun(fromMs: Long) { val key = Secrets.get(prefs, "ai_key"); if (key.isEmpty()) { hud("Add your API key first"); return }
     val cfg = AiSubs.Cfg(prefs.getString("ai_url", AI_URL) ?: AI_URL, key, prefs.getString("ai_model", "whisper-1") ?: "whisper-1", AI_LANG_V[prefs.getInt("ai_lang_i", 0)])
     val cancel = java.util.concurrent.atomic.AtomicBoolean(false); val src = Uri.parse(uris[idx]); val dur = mp.length; val saved = AiSubs.cacheFile(this, uris[idx]); panelHost.visibility = View.GONE
     val d = AlertDialog.Builder(this).setTitle("Creating subtitles").setMessage("Starting…").setCancelable(false).setNegativeButton("Stop") { _, _ -> cancel.set(true) }.show()
@@ -393,5 +393,5 @@ class PlayerActivity : AppCompatActivity() {
   override fun onStop() { super.onStop(); stopLight(); prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); val inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode; if (!bg && !inPip) mp.pause(); if (!inPip && !picking && attached) { try { mp.detachViews() } catch (_: Throwable) {}; attached = false }
     if (inPip) { h.postDelayed({ checkPipGone() }, 900); h.postDelayed({ checkPipGone() }, 2500) } }
   override fun onStart() { super.onStart(); if (brMode == 2) applyBrightness(); if (picking) { picking = false; if (resumeAfterPick) { resumeAfterPick = false; try { mp.play() } catch (_: Throwable) {} } }; if (!attached && ::mp.isInitialized) { mp.attachViews(video, null, true, false); attached = true; voutSeen = false; h.postDelayed({ checkVideo(idx) }, 4500) } }
-  override fun onDestroy() { super.onDestroy(); if (current === this) current = null; translator?.close(); discoverers.forEach { try { it.stop(); it.release() } catch (_: Throwable) {} }; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; mp.stop(); if (attached) { try { mp.detachViews() } catch (_: Throwable) {} }; mp.release(); lib.release() }
+  override fun onDestroy() { super.onDestroy(); if (current === this) current = null; translator?.close(); discoverers.forEach { try { it.stop(); it.release() } catch (_: Throwable) {} }; h.removeCallbacksAndMessages(null); try { pfd?.close() } catch (_: Exception) {}; if (::mp.isInitialized) { try { mp.stop() } catch (_: Throwable) {}; if (attached) { try { mp.detachViews() } catch (_: Throwable) {} }; try { mp.release() } catch (_: Throwable) {} }; if (::lib.isInitialized) { try { lib.release() } catch (_: Throwable) {} } }
 }

@@ -19,9 +19,10 @@ class MusicService : Service() {
   companion object {
     var instance: MusicService? = null
     private const val CH = "esdy_music"
+    @Volatile private var pendingQ: Triple<List<String>, List<String>, List<String>>? = null
     fun start(c: Context, uris: List<String>, names: List<String>, artists: List<String>, index: Int) {
-      val i = Intent(c, MusicService::class.java).setAction("start").putStringArrayListExtra("uris", ArrayList(uris.take(1500))).putStringArrayListExtra("names", ArrayList(names.take(1500)))
-        .putStringArrayListExtra("artists", ArrayList(artists.take(1500))).putExtra("index", index)
+      pendingQ = Triple(uris.take(5000), names.take(5000), artists.take(5000))   // handed over in memory: a huge list would not fit through an Intent
+      val i = Intent(c, MusicService::class.java).setAction("start").putExtra("index", index)
       if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
     }
   }
@@ -61,7 +62,7 @@ class MusicService : Service() {
   override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
     val it2 = i ?: return START_NOT_STICKY
     when (it2.action) {
-      "start" -> { uris = it2.getStringArrayListExtra("uris") ?: arrayListOf(); names = it2.getStringArrayListExtra("names") ?: arrayListOf(); artists = it2.getStringArrayListExtra("artists") ?: arrayListOf(); abA = -1; abB = -1; load(it2.getIntExtra("index", 0)) }
+      "start" -> { val q = pendingQ; if (q != null) { uris = ArrayList(q.first); names = ArrayList(q.second); artists = ArrayList(q.third); pendingQ = null }; abA = -1; abB = -1; load(it2.getIntExtra("index", 0)) }
       "toggle" -> { if (mp.isPlaying) mp.pause() else mp.play() }
       "next" -> next(); "prev" -> prev()
       "stop" -> { stopAll(); return START_NOT_STICKY }
