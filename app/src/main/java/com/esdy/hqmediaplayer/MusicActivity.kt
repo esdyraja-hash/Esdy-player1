@@ -75,7 +75,7 @@ class MusicActivity : AppCompatActivity() {
   private fun toggleShuffle() { val s = svc() ?: return; s.shuffle = !s.shuffle; Toast.makeText(this, if (s.shuffle) "Shuffle on: songs play in random order" else "Shuffle off", Toast.LENGTH_SHORT).show() }
   private fun cycleRepeat() { val s = svc() ?: return; s.loop = (s.loop + 1) % 3; Toast.makeText(this, when (s.loop) { 1 -> "Repeat: this song again and again"; 2 -> "Repeat: the whole list again and again"; else -> "Repeat off" }, Toast.LENGTH_SHORT).show() }
   private fun applySavedEq(s: MusicService) { if (prefs.getBoolean("meq_on", false)) { val sv = (prefs.getString("meq_b", "") ?: "").split(",").mapNotNull { it.toFloatOrNull() }; s.setCustomEq(true, prefs.getFloat("meq_pre", 0f), FloatArray(10) { sv.getOrElse(it) { 0f } }) }
-    val bo = prefs.getInt("m_boost", 100); if (bo != 100) s.setBoost(bo) }
+    val bo = prefs.getInt("m_boost", 100); if (bo != 100) s.applyBoost(bo) }
   /** Full sound control: on/off, presets, preamp, ten frequency bands and a volume boost. */
   private fun soundDlg() { val s = svc() ?: return
     var on = prefs.getBoolean("meq_on", false); var pre = prefs.getFloat("meq_pre", 0f)
@@ -100,11 +100,11 @@ class MusicActivity : AppCompatActivity() {
     for (i in 0 until 10) { val l = line(EQ_HZ[i], b[i]) { v -> b[i] = v; commit() }; bars.add(l.first); vals.add(l.second) }
     val bt = TextView(this).apply { text = "Volume boost  ${prefs.getInt("m_boost", 100)}%"; textSize = 14f; setPadding(0, dpx(12), 0, 0) }
     val bb = SeekBar(this).apply { max = 100; progress = prefs.getInt("m_boost", 100) - 100 }
-    bb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(x: SeekBar, p: Int, u: Boolean) { if (u) { bt.text = "Volume boost  ${100 + p}%"; prefs.edit().putInt("m_boost", 100 + p).apply(); s.setBoost(100 + p) } }
+    bb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(x: SeekBar, p: Int, u: Boolean) { if (u) { bt.text = "Volume boost  ${100 + p}%"; prefs.edit().putInt("m_boost", 100 + p).apply(); s.applyBoost(100 + p) } }
       override fun onStartTrackingTouch(x: SeekBar) {}; override fun onStopTrackingTouch(x: SeekBar) {} })
     root.addView(bt); root.addView(bb)
     root.addView(TextView(this).apply { text = "Above 100% the sound can become distorted."; textSize = 11f; alpha = .7f })
-    AlertDialog.Builder(this).setTitle("Sound").setView(ScrollView(this).apply { addView(root) }).setNeutralButton("Reset") { _, _ -> on = false; pre = 0f; for (i in 0 until 10) b[i] = 0f; commit(); prefs.edit().putInt("m_boost", 100).apply(); s.setBoost(100) }.setPositiveButton("Done", null).show() }
+    AlertDialog.Builder(this).setTitle("Sound").setView(ScrollView(this).apply { addView(root) }).setNeutralButton("Reset") { _, _ -> on = false; pre = 0f; for (i in 0 until 10) b[i] = 0f; commit(); prefs.edit().putInt("m_boost", 100).apply(); s.applyBoost(100) }.setPositiveButton("Done", null).show() }
   private fun eqDlg() { val s = svc() ?: return; val n = (0 until MediaPlayer.Equalizer.getPresetCount()).map { MediaPlayer.Equalizer.getPresetName(it) }
     AlertDialog.Builder(this).setTitle("Equalizer").setSingleChoiceItems((listOf("Off") + n).toTypedArray(), s.eqIdx + 1) { d, i -> s.setEq(i - 1); d.dismiss() }.show() }
   private fun spdDlg() { val s = svc() ?: return; val v = floatArrayOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)

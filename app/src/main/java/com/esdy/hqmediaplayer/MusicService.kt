@@ -84,7 +84,7 @@ class MusicService : Service() {
   var boost = 100
   /** A random song that is never the one that just played. */
   private fun rnd(): Int { if (uris.size < 2) return 0; var r = Random.nextInt(uris.size); while (r == idx) r = Random.nextInt(uris.size); return r }
-  fun setBoost(v: Int) { boost = v; try { mp.volume = v } catch (_: Throwable) {} }
+  fun applyBoost(v: Int) { boost = v; try { mp.volume = v } catch (_: Throwable) {} }
   fun setCustomEq(on: Boolean, pre: Float, b: FloatArray) { try { if (!on) { eqIdx = -1; mp.setEqualizer(null) } else { eqIdx = -2; val e = MediaPlayer.Equalizer.create(); e.preAmp = pre
         for (i in 0 until minOf(10, MediaPlayer.Equalizer.getBandCount())) e.setAmp(i, b.getOrElse(i) { 0f }); eq = e; mp.setEqualizer(e) } } catch (_: Throwable) {} }
   fun setEq(preset: Int) { eqIdx = preset; try { if (preset < 0) mp.setEqualizer(null) else { eq = MediaPlayer.Equalizer.createFromPreset(preset); mp.setEqualizer(eq) } } catch (_: Throwable) {} }
