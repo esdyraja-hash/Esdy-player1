@@ -14,6 +14,8 @@
     <ImageView android:id="@+id/mEq" style="@style/MBtn" android:src="@drawable/ic_tune" android:scaleType="fitCenter" android:layout_height="48dp" android:padding="12dp"/>
     <TextView android:id="@+id/mAb" style="@style/MBtn" android:text="A↔B"/>
     <TextView android:id="@+id/mSpd" style="@style/MBtn" android:text="1X"/>
+    <ImageView android:id="@+id/mShuf2" style="@style/MBtn" android:visibility="gone" android:src="@drawable/ic_shuffle" android:scaleType="fitCenter" android:layout_height="48dp" android:padding="12dp"/>
+    <ImageView android:id="@+id/mRep2" style="@style/MBtn" android:visibility="gone" android:src="@drawable/ic_repeat" android:scaleType="fitCenter" android:layout_height="48dp" android:padding="12dp"/>
     <ImageView android:id="@+id/mFav" style="@style/MBtn" android:src="@drawable/ic_fav" android:scaleType="fitCenter" android:layout_height="48dp" android:padding="12dp"/>
     <ImageView android:id="@+id/mMore" style="@style/MBtn" android:src="@drawable/ic_more" android:scaleType="fitCenter" android:layout_height="48dp" android:padding="12dp"/>
   </LinearLayout>

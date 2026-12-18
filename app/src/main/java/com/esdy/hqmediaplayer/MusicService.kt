@@ -72,15 +72,21 @@ class MusicService : Service() {
   private fun load(i: Int) { if (uris.isEmpty()) return; idx = i.coerceIn(0, uris.size - 1); try { pfd?.close() } catch (_: Exception) {}; pfd = null
     val u = Uri.parse(uris[idx]); val m = if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u)
     mp.media = m; m.release(); mp.play() }
-  private fun onEnd() { when { loop == 1 -> load(idx); shuffle && uris.size > 1 -> load(Random.nextInt(uris.size)); idx < uris.size - 1 -> load(idx + 1); loop == 2 -> load(0) }; refresh() }
+  private fun onEnd() { when { loop == 1 -> load(idx); shuffle && uris.size > 1 -> load(rnd()); idx < uris.size - 1 -> load(idx + 1); loop == 2 -> load(0) }; refresh() }
   fun refresh() { (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(1, notif()) }
   fun toggle() { if (mp.isPlaying) mp.pause() else mp.play(); refresh() }
   fun pause() { if (::mp.isInitialized) mp.pause(); refresh() }
-  fun next() { if (uris.isEmpty()) return; load(if (shuffle) Random.nextInt(uris.size) else if (idx < uris.size - 1) idx + 1 else 0); refresh() }
+  fun next() { if (uris.isEmpty()) return; load(if (shuffle) rnd() else if (idx < uris.size - 1) idx + 1 else 0); refresh() }
   fun prev() { if (mp.time > 4000) mp.time = 0 else load(if (idx > 0) idx - 1 else 0); refresh() }
   fun jump(i: Int) { load(i); refresh() }
   fun seekTo(ms: Long) { mp.time = ms }
   fun abTap() { if (abA < 0) abA = mp.time else if (abB < 0) abB = mp.time else { abA = -1; abB = -1 } }
+  var boost = 100
+  /** A random song that is never the one that just played. */
+  private fun rnd(): Int { if (uris.size < 2) return 0; var r = Random.nextInt(uris.size); while (r == idx) r = Random.nextInt(uris.size); return r }
+  fun setBoost(v: Int) { boost = v; try { mp.volume = v } catch (_: Throwable) {} }
+  fun setCustomEq(on: Boolean, pre: Float, b: FloatArray) { try { if (!on) { eqIdx = -1; mp.setEqualizer(null) } else { eqIdx = -2; val e = MediaPlayer.Equalizer.create(); e.preAmp = pre
+        for (i in 0 until minOf(10, MediaPlayer.Equalizer.getBandCount())) e.setAmp(i, b.getOrElse(i) { 0f }); eq = e; mp.setEqualizer(e) } } catch (_: Throwable) {} }
   fun setEq(preset: Int) { eqIdx = preset; try { if (preset < 0) mp.setEqualizer(null) else { eq = MediaPlayer.Equalizer.createFromPreset(preset); mp.setEqualizer(eq) } } catch (_: Throwable) {} }
   fun sleep(min: Int) { h.removeCallbacks(sleepRun); if (min > 0) h.postDelayed(sleepRun, min * 60000L) }
   private val sleepRun = Runnable { mp.pause(); refresh() }

@@ -27,8 +27,8 @@ class MusicActivity : AppCompatActivity() {
     applyMusicBg(null)
     seek = findViewById(R.id.mSeek); t(R.id.mTitle).isSelected = true
     im(R.id.mClose).setOnClickListener { finish() }; im(R.id.mPlay).setOnClickListener { svc()?.toggle() }; im(R.id.mNext).setOnClickListener { svc()?.next() }; im(R.id.mPrev).setOnClickListener { svc()?.prev() }
-    im(R.id.mShuf).setOnClickListener { svc()?.let { it.shuffle = !it.shuffle } }; im(R.id.mRep).setOnClickListener { svc()?.let { it.loop = (it.loop + 1) % 3 } }
-    t(R.id.mAb).setOnClickListener { svc()?.abTap() }; im(R.id.mEq).setOnClickListener { eqDlg() }; t(R.id.mSpd).setOnClickListener { spdDlg() }
+    im(R.id.mShuf).setOnClickListener { toggleShuffle() }; im(R.id.mRep).setOnClickListener { cycleRepeat() }; im(R.id.mShuf2).setOnClickListener { toggleShuffle() }; im(R.id.mRep2).setOnClickListener { cycleRepeat() }
+    t(R.id.mAb).setOnClickListener { svc()?.abTap() }; im(R.id.mEq).setOnClickListener { soundDlg() }; t(R.id.mSpd).setOnClickListener { spdDlg() }
     im(R.id.mFav).setOnClickListener { val s = svc() ?: return@setOnClickListener; val f = (prefs.getStringSet("favs", emptySet()) ?: emptySet()).toMutableSet(); if (!f.add(s.uri)) f.remove(s.uri); prefs.edit().putStringSet("favs", HashSet(f)).apply() }
     im(R.id.mMore).setOnClickListener { moreDlg() }; t(R.id.mLyr).setOnClickListener { lyrics() }
     t(R.id.mQ).setOnClickListener { val s = svc() ?: return@setOnClickListener; AlertDialog.Builder(this).setTitle("Playing Queue").setItems(s.names.toTypedArray()) { _, i -> s.jump(i) }.show() }
@@ -50,18 +50,19 @@ class MusicActivity : AppCompatActivity() {
     panel.onStop = { svc()?.let { if (!it.playing && it.time < 1000) { it.stopAll(); finish() } else it.stopTape() } }
     panel.onSkip = { dir -> svc()?.let { if (dir > 0) it.next() else it.prev() } }
     panel.onWind = { dir -> windDir = dir; h.removeCallbacks(wind); if (dir != 0) h.post(wind) }
-    panel.onShuffle = { svc()?.let { it.shuffle = !it.shuffle } }; panel.onRepeat = { svc()?.let { it.loop = (it.loop + 1) % 3 } } }
+    panel.onShuffle = { toggleShuffle() }; panel.onRepeat = { cycleRepeat() } }
   private fun tick() {
     val s = svc()
     if (s == null || !s.hasMedia) { if (SystemClock.uptimeMillis() - born > 3000) { finish(); return } }
     else {
-      t(R.id.mTitle).text = s.title; t(R.id.mArtist).text = s.artist; if (skinBase < 0) skinBase = kotlin.math.abs(s.uris.firstOrNull().hashCode()) % 16; deck.artist = s.artist; deck.title = s.title; deck.skin = prefs.getInt("cskin", -1).let { c -> if (c < 0) (s.idx * 5 + skinBase) % 16 else c }; deck.design = prefs.getInt("cdesign", -1).let { d -> if (d < 0) (s.idx + skinBase) % 6 else d }; deck.finish = prefs.getInt("cfinish", 0); deck.spinning = s.playing; syncLyrics(s)
+      t(R.id.mTitle).text = s.title; t(R.id.mArtist).text = s.artist; if (skinBase < 0) skinBase = kotlin.math.abs(s.uris.firstOrNull().hashCode()) % 16; deck.artist = s.artist; deck.title = s.title; deck.skin = prefs.getInt("cskin", -1).let { c -> if (c < 0) (s.idx * 5 + skinBase) % 16 else c }; deck.design = prefs.getInt("cdesign", -1).let { d -> if (d < 0) (s.idx + skinBase) % 6 else d }; deck.finish = prefs.getInt("cfinish", 0); if (!eqSynced) { eqSynced = true; applySavedEq(s) }; deck.spinning = s.playing; syncLyrics(s)
       if (s.length > 0) { deck.progress = s.time.toFloat() / s.length; if (!dragging) seek.progress = (s.time * 1000 / s.length).toInt(); t(R.id.mCur).text = fmt(s.time); t(R.id.mDur).text = fmt(s.length) }
       im(R.id.mPlay).setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play)
       val cas = deck.mode == 1; findViewById<View>(R.id.deckPanelHost).visibility = if (cas) View.VISIBLE else View.GONE; findViewById<View>(R.id.mainCtl).visibility = if (cas) View.GONE else View.VISIBLE
       panel.playing = s.playing; panel.stopped = !s.playing && s.time < 1000; panel.counter = (s.time / 1000).toInt(); panel.shuffleOn = s.shuffle; panel.repeatMode = s.loop; panel.invalidate()
       val on = 0xFFFF6B5A.toInt()
       im(R.id.mShuf).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
+      im(R.id.mShuf2).visibility = if (cas) View.VISIBLE else View.GONE; im(R.id.mRep2).visibility = if (cas) View.VISIBLE else View.GONE; im(R.id.mShuf2).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep2).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep2).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
       t(R.id.mAb).setTextColor(if (s.abA >= 0) on else -1); t(R.id.mSpd).text = "${s.rate}X"
       val fav = (prefs.getStringSet("favs", emptySet()) ?: emptySet()).contains(s.uri); im(R.id.mFav).setImageResource(if (fav) R.drawable.ic_fav_on else R.drawable.ic_fav); im(R.id.mFav).setColorFilter(if (fav) on else -1)
       if (s.idx != lastIdx) { lastIdx = s.idx; deck.art = null; val u = Uri.parse(s.uri)
@@ -69,6 +70,41 @@ class MusicActivity : AppCompatActivity() {
     }
     h.postDelayed({ tick() }, 300)
   }
+  private var eqSynced = false
+  private fun dpx(x: Int) = (x * resources.displayMetrics.density).toInt()
+  private fun toggleShuffle() { val s = svc() ?: return; s.shuffle = !s.shuffle; Toast.makeText(this, if (s.shuffle) "Shuffle on: songs play in random order" else "Shuffle off", Toast.LENGTH_SHORT).show() }
+  private fun cycleRepeat() { val s = svc() ?: return; s.loop = (s.loop + 1) % 3; Toast.makeText(this, when (s.loop) { 1 -> "Repeat: this song again and again"; 2 -> "Repeat: the whole list again and again"; else -> "Repeat off" }, Toast.LENGTH_SHORT).show() }
+  private fun applySavedEq(s: MusicService) { if (prefs.getBoolean("meq_on", false)) { val sv = (prefs.getString("meq_b", "") ?: "").split(",").mapNotNull { it.toFloatOrNull() }; s.setCustomEq(true, prefs.getFloat("meq_pre", 0f), FloatArray(10) { sv.getOrElse(it) { 0f } }) }
+    val bo = prefs.getInt("m_boost", 100); if (bo != 100) s.setBoost(bo) }
+  /** Full sound control: on/off, presets, preamp, ten frequency bands and a volume boost. */
+  private fun soundDlg() { val s = svc() ?: return
+    var on = prefs.getBoolean("meq_on", false); var pre = prefs.getFloat("meq_pre", 0f)
+    val sv = (prefs.getString("meq_b", "") ?: "").split(",").mapNotNull { it.toFloatOrNull() }; val b = FloatArray(10) { sv.getOrElse(it) { 0f } }
+    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpx(22), dpx(10), dpx(22), dpx(6)) }
+    val bars = ArrayList<SeekBar>(); val vals = ArrayList<TextView>(); var preBar: SeekBar? = null; var preTv: TextView? = null
+    fun db(v: Float) = (if (v > 0) "+" else "") + v.toInt() + " dB"
+    fun commit() { prefs.edit().putBoolean("meq_on", on).putFloat("meq_pre", pre).putString("meq_b", b.joinToString(",")).apply(); s.setCustomEq(on, pre, b) }
+    val sw = androidx.appcompat.widget.SwitchCompat(this).apply { text = "Sound effects"; textSize = 17f; isChecked = on; setPadding(0, 0, 0, dpx(8)); setOnCheckedChangeListener { _, c -> on = c; commit() } }
+    root.addView(sw)
+    fun line(name: String, start: Float, change: (Float) -> Unit): Pair<SeekBar, TextView> { val row = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+      val n = TextView(this).apply { text = name; textSize = 13f; layoutParams = LinearLayout.LayoutParams(dpx(62), -2) }
+      val sb = SeekBar(this).apply { max = 40; progress = (start + 20).toInt(); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+      val vt = TextView(this).apply { text = db(start); textSize = 12f; gravity = android.view.Gravity.END; layoutParams = LinearLayout.LayoutParams(dpx(58), -2) }
+      sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(x: SeekBar, p: Int, u: Boolean) { if (u) { val v = p - 20f; vt.text = db(v); change(v); if (!on) { on = true; sw.isChecked = true } } }
+        override fun onStartTrackingTouch(x: SeekBar) {}; override fun onStopTrackingTouch(x: SeekBar) {} })
+      row.addView(n); row.addView(sb); row.addView(vt); root.addView(row); return sb to vt }
+    fun setAll(a: FloatArray) { for (i in 0 until 10) { b[i] = a[i]; bars[i].progress = (a[i] + 20).toInt(); vals[i].text = db(a[i]) }; pre = 0f; preBar?.progress = 20; preTv?.text = db(0f); on = true; sw.isChecked = true; commit() }
+    val pb = Button(this).apply { text = "Choose a preset…"; setOnClickListener { AlertDialog.Builder(this@MusicActivity).setTitle("Preset").setItems(EQ_PRE.keys.toTypedArray()) { _, i -> setAll(EQ_PRE.values.elementAt(i)) }.show() } }
+    root.addView(pb)
+    val p1 = line("Preamp", pre) { v -> pre = v; commit() }; preBar = p1.first; preTv = p1.second
+    for (i in 0 until 10) { val l = line(EQ_HZ[i], b[i]) { v -> b[i] = v; commit() }; bars.add(l.first); vals.add(l.second) }
+    val bt = TextView(this).apply { text = "Volume boost  ${prefs.getInt("m_boost", 100)}%"; textSize = 14f; setPadding(0, dpx(12), 0, 0) }
+    val bb = SeekBar(this).apply { max = 100; progress = prefs.getInt("m_boost", 100) - 100 }
+    bb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(x: SeekBar, p: Int, u: Boolean) { if (u) { bt.text = "Volume boost  ${100 + p}%"; prefs.edit().putInt("m_boost", 100 + p).apply(); s.setBoost(100 + p) } }
+      override fun onStartTrackingTouch(x: SeekBar) {}; override fun onStopTrackingTouch(x: SeekBar) {} })
+    root.addView(bt); root.addView(bb)
+    root.addView(TextView(this).apply { text = "Above 100% the sound can become distorted."; textSize = 11f; alpha = .7f })
+    AlertDialog.Builder(this).setTitle("Sound").setView(ScrollView(this).apply { addView(root) }).setNeutralButton("Reset") { _, _ -> on = false; pre = 0f; for (i in 0 until 10) b[i] = 0f; commit(); prefs.edit().putInt("m_boost", 100).apply(); s.setBoost(100) }.setPositiveButton("Done", null).show() }
   private fun eqDlg() { val s = svc() ?: return; val n = (0 until MediaPlayer.Equalizer.getPresetCount()).map { MediaPlayer.Equalizer.getPresetName(it) }
     AlertDialog.Builder(this).setTitle("Equalizer").setSingleChoiceItems((listOf("Off") + n).toTypedArray(), s.eqIdx + 1) { d, i -> s.setEq(i - 1); d.dismiss() }.show() }
   private fun spdDlg() { val s = svc() ?: return; val v = floatArrayOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)
@@ -113,3 +149,8 @@ class MusicActivity : AppCompatActivity() {
     if (r == 9) try { val raw = contentResolver.openInputStream(u)!!.bufferedReader().readText(); prefs.edit().putString("lrc:" + s.uri, raw).apply(); lyrics() } catch (_: Exception) { Toast.makeText(this, "Cannot read file", Toast.LENGTH_SHORT).show() } }
   override fun onDestroy() { super.onDestroy(); h.removeCallbacksAndMessages(null) }
 }
+
+private val EQ_HZ = listOf("31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz")
+private val EQ_PRE = linkedMapOf("Flat" to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), "Bass boost" to floatArrayOf(8f, 7f, 5f, 2f, 0f, 0f, 0f, 0f, 0f, 0f), "Treble boost" to floatArrayOf(0f, 0f, 0f, 0f, 0f, 1f, 3f, 5f, 7f, 8f),
+  "Vocal" to floatArrayOf(-3f, -2f, 0f, 2f, 4f, 5f, 4f, 2f, 0f, -2f), "Rock" to floatArrayOf(5f, 4f, 2f, -1f, -2f, 0f, 2f, 4f, 5f, 5f), "Pop" to floatArrayOf(-1f, 2f, 4f, 5f, 3f, 0f, -1f, -1f, 1f, 2f),
+  "Jazz" to floatArrayOf(3f, 2f, 0f, 2f, -2f, -2f, 0f, 1f, 3f, 4f), "Classical" to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, -3f, -3f, -3f, -5f), "Dance" to floatArrayOf(6f, 5f, 3f, 0f, 0f, -2f, -3f, -3f, 0f, 0f), "Loud" to floatArrayOf(6f, 4f, 0f, 0f, -1f, 0f, -1f, 0f, 4f, 5f))
