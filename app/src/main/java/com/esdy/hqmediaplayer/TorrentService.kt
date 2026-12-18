@@ -68,7 +68,7 @@ class TorrentService : Service() {
     when (a) {
       "stop" -> { stopSelf(); return START_NOT_STICKY }
       "magnet" -> { val m = i.getStringExtra("m") ?: ""; saveMagnet(m); val mm = if (m.contains("tr=")) m else m + trackers; post { session?.download(mm, saveDir, TorrentFlags.AUTO_MANAGED) } }
-      "file" -> { val p = i.getStringExtra("path") ?: ""; post { val ti = TorrentInfo(File(p)); try { File(srcDir(), ti.infoHash().toHex() + ".torrent").writeBytes(File(p).readBytes()) } catch (_: Throwable) {}; session?.download(ti, saveDir) } }
+      "file" -> { val p = i.getStringExtra("path") ?: ""; post { val ti = TorrentInfo(File(p)); session?.download(ti, saveDir) } }
       "pause" -> { val id = i.getIntExtra("id", -1); post { find(id)?.let { x -> handle(x)?.pause() } } }
       "resume" -> { val id = i.getIntExtra("id", -1); post { find(id)?.let { x -> handle(x)?.resume() } } }
       "remove" -> { val id = i.getIntExtra("id", -1); val files = i.getBooleanExtra("files", false)

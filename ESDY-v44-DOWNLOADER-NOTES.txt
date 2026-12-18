@@ -1,0 +1,24 @@
+ESDY HQ Media Player 4.4.0 - Downloader foundation
+
+Included:
+- Separate DownloadActivity module inside the existing app.
+- Home screen Downloads shortcut opens the dedicated module.
+- Direct HTTP/HTTPS file URL downloads using Android DownloadManager.
+- ESDY queue view with transfer state and progress, refresh, cancel/remove, retry for failed items, and open completed files.
+- Queue IDs and retry URLs retained in app preferences.
+- Existing torrent engine remains separate.
+
+Build repairs applied from the supplied v43.2 source:
+- Removed the invalid three-argument startActivityForResult override; marks the two document-picker navigation paths as internal navigation instead.
+- Removed TorrentInfo.infoHash() call that does not exist in the supplied jlibtorrent API; accepted torrent hashes continue to be captured by the existing ADD_TORRENT alert handler.
+
+Important limitations:
+- This is the first integrated downloader foundation, not a complete IDM replacement.
+- Android DownloadManager does not expose app-controlled pause/resume or configurable multi-connection segmentation. Those require a custom transfer engine and need a separate tested implementation.
+- No website DRM, paywall, login, or platform restrictions are bypassed. Only direct links the user is authorized to download are supported.
+- Existing project signing configuration and keystore were preserved.
+
+Verification:
+- XML files parsed successfully.
+- Static source checks confirm the two reported compile-error patterns were removed and the new Activity is registered and linked from Home.
+- A Gradle/Android SDK build was NOT run in this environment. Run the repository GitHub Actions workflow to confirm compilation before installing.

@@ -49,10 +49,10 @@ class HomeActivity : AppCompatActivity() {
     miniPlay.setOnClickListener { MusicService.instance?.toggle() }; mini.setOnClickListener { startActivity(Intent(this, MusicActivity::class.java)) }; findViewById<View>(R.id.miniNext).setOnClickListener { MusicService.instance?.let { it.next() } }
     findViewById<View>(R.id.miniQ).setOnClickListener { val s = MusicService.instance ?: return@setOnClickListener
       AlertDialog.Builder(this).setTitle("Playing queue").setItems(s.names.toTypedArray()) { _, i -> s.jump(i) }.show() }
-    chip(R.drawable.ic_music, "Music") { tab = 1; folder = null; render() }; chip(R.drawable.ic_folder, "Browse") { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
+    chip(R.drawable.ic_music, "Music") { tab = 1; folder = null; render() }; chip(R.drawable.ic_folder, "Browse") { ownNav = true; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
     chip(R.drawable.ic_globe, "Network") { val et = EditText(this); et.hint = "https://…/video.mkv"
       AlertDialog.Builder(this).setTitle("Play network stream").setView(et).setPositiveButton("Play") { _, _ -> openUrl(et.text.toString().trim()) }.show() }
-    chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Download") { downloadDlg() }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
+    chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Downloads") { startActivity(Intent(this, DownloadActivity::class.java)) }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
     gate { start() }; maybeWelcome(); showCrash()
   }
   private fun gate(f: () -> Unit) { if (!Pin.isSet(prefs) || unlocked) { f(); return }
@@ -69,7 +69,6 @@ class HomeActivity : AppCompatActivity() {
   // The lock closes again when the app has been away for two minutes (moving between our own screens does not count).
   private var leftAt = 0L; private var ownNav = false
   override fun startActivity(i: Intent?) { ownNav = true; super.startActivity(i) }
-  @Suppress("DEPRECATION") override fun startActivityForResult(i: Intent?, code: Int, o: android.os.Bundle?) { ownNav = true; super.startActivityForResult(i, code, o) }
   override fun onStop() { super.onStop(); leftAt = if (ownNav) 0L else android.os.SystemClock.uptimeMillis() }
   override fun onStart() { super.onStart(); if (leftAt > 0 && Pin.isSet(prefs) && android.os.SystemClock.uptimeMillis() - leftAt > 120000) { unlocked = false; gate { load() } }; ownNav = false; leftAt = 0 }
   override fun onActivityResult(r: Int, c: Int, d: Intent?) { if (r == 77) { if (c == RESULT_OK) { Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show(); load() }; return }; val u = d?.data ?: return
@@ -78,16 +77,6 @@ class HomeActivity : AppCompatActivity() {
   override fun onBackPressed() { if (folder != null) { folder = null; render() } else if (tab == 1 || flat) { tab = 0; flat = false; render() } else super.onBackPressed() }
 
   private fun share(u: Uri) { try { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(contentResolver.getType(u) ?: "*/*").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share")) } catch (_: Exception) { Toast.makeText(this, "Cannot share this file", Toast.LENGTH_SHORT).show() } }
-  private fun destDir(n: String): String { val e = n.substringAfterLast('.', "").lowercase()
-    return if (e in listOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma")) Environment.DIRECTORY_MUSIC else if (e in listOf("mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "3gp", "ts", "m4v")) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_DOWNLOADS }
-  private fun downloadDlg() { val et = EditText(this); et.hint = "Direct link to a video or music file (.mp4, .mkv, .mp3)"
-    AlertDialog.Builder(this).setTitle("Download from link").setMessage("Only download files you have the right to. Links to YouTube and similar sites are not supported.").setView(et)
-      .setPositiveButton("Download") { _, _ -> val url = et.text.toString().trim()
-        if (!url.startsWith("http")) { Toast.makeText(this, "Enter a link starting with http", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
-        val name = Uri.parse(url).lastPathSegment?.takeIf { it.contains('.') } ?: ("video_" + System.currentTimeMillis() + ".mp4")
-        try { val r = DownloadManager.Request(Uri.parse(url)).setTitle(name).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(destDir(name), "ESDY/$name")
-          (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(r); Toast.makeText(this, "Download started. See the notification.", Toast.LENGTH_LONG).show() } catch (e: Exception) { Toast.makeText(this, "Cannot download this link", Toast.LENGTH_LONG).show() } }
-      .setNegativeButton("Cancel", null).show() }
   private fun showCrash() { val f = java.io.File(filesDir, "crash.txt"); if (!f.exists()) return
     val t = try { f.readText() } catch (e: Exception) { "" }; f.delete(); if (t.isBlank()) return
     AlertDialog.Builder(this).setTitle("The app closed last time").setMessage("Please send a screenshot of this message:\n\n" + t.take(1400)).setPositiveButton("Close", null).show() }
@@ -96,7 +85,7 @@ class HomeActivity : AppCompatActivity() {
   private fun openUrl(u0: String) { val u = M3u.fixUrl(u0); if (M3u.isPlaylistUrl(u)) startActivity(Intent(this, IptvActivity::class.java).putExtra("open_url", u)) else startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(u))) }
   private val UT = "com.utorrent.client"
   private fun torrentDlg() { AlertDialog.Builder(this).setTitle("Torrent download").setItems(arrayOf("Download inside this app", "Send a magnet link to uTorrent", "Open a .torrent file in uTorrent", "Get uTorrent (Play Store)", "My downloads")) { _, i -> when (i) {
-      0 -> startActivity(Intent(this, TorrentActivity::class.java)); 1 -> magnetDlg(); 2 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 21); 3 -> getUtorrent()
+      0 -> startActivity(Intent(this, TorrentActivity::class.java)); 1 -> magnetDlg(); 2 -> { ownNav = true; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), 21) }; 3 -> getUtorrent()
       else -> if (videos.any { it.folder == "Download" }) { tab = 0; flat = false; folder = "Download"; render() } else Toast.makeText(this, "No videos in Download yet. Check Folders.", Toast.LENGTH_LONG).show() } }.show() }
   private fun magnetDlg() { val et = EditText(this); et.hint = "magnet:?xt=urn:btih:..."
     AlertDialog.Builder(this).setTitle("Add a magnet link").setMessage("Opens uTorrent to download. Only download files you have the right to.").setView(et)

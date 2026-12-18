@@ -27,6 +27,7 @@
         <data android:mimeType="audio/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/x-flac"/></intent-filter>
     </activity>
     <activity android:name=".DiagActivity" android:exported="false"/>
+    <activity android:name=".DownloadActivity" android:exported="false"/>
     <activity android:name=".IptvActivity" android:exported="false"/>
     <activity android:name=".NetworkActivity" android:exported="false"/>
     <activity android:name=".SettingsActivity" android:exported="false"/>
