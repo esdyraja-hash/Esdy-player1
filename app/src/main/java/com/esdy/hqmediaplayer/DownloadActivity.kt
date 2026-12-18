@@ -60,7 +60,7 @@ class DownloadActivity : AppCompatActivity() {
   override fun onPause() { super.onPause(); handler.removeCallbacks(poll) }
 
   private fun addLink() {
-    val field = EditText(this).apply { hint = "https://example.com/video.mp4"; singleLine = true }
+    val field = EditText(this).apply { hint = "https://example.com/video.mp4"; isSingleLine = true }
     AlertDialog.Builder(this).setTitle("Add a direct download link")
       .setMessage("Use a direct HTTP or HTTPS file URL. Some servers may not support resumable or multi-part downloads.")
       .setView(field).setPositiveButton("Download") { _, _ -> enqueue(field.text.toString().trim()) }
