@@ -66,7 +66,7 @@ class HomeActivity : AppCompatActivity() {
   override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { load() }
   override fun onResume() { super.onResume(); if (themeKey() != appliedKey) { recreate(); return }; load(); tickMini() }
   override fun onPause() { super.onPause(); h.removeCallbacksAndMessages(null) }
-  override fun onActivityResult(r: Int, c: Int, d: Intent?) { val u = d?.data ?: return
+  override fun onActivityResult(r: Int, c: Int, d: Intent?) { if (r == 77) { if (c == RESULT_OK) { Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show(); load() }; return }; val u = d?.data ?: return
     if (r == 21) { sendToTorrent(Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/x-bittorrent").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); return }
     try { contentResolver.takePersistableUriPermission(u, 1) } catch (_: Exception) {}; startActivity(Intent(this, PlayerActivity::class.java).setData(u)) }
   override fun onBackPressed() { if (folder != null) { folder = null; render() } else if (tab == 1 || flat) { tab = 0; flat = false; render() } else super.onBackPressed() }
@@ -102,6 +102,11 @@ class HomeActivity : AppCompatActivity() {
   private fun getUtorrent() { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + UT))) } catch (e: Exception) { try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + UT))) } catch (x: Exception) { Toast.makeText(this, "Cannot open the store.", Toast.LENGTH_LONG).show() } } }
   private fun recentDlg() { val r = Recent.list(this); if (r.isEmpty()) { Toast.makeText(this, "Nothing played yet", Toast.LENGTH_SHORT).show(); return }
     AlertDialog.Builder(this).setTitle("Recently played").setItems(r.map { it.second }.toTypedArray()) { _, i -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(r[i].first))) }.show() }
+  private fun hideItem(v: V) { MediaOps.hide(this, v.uri.toString()); Toast.makeText(this, "Removed from your list. You can bring it back in Settings.", Toast.LENGTH_LONG).show(); load() }
+  private fun confirmDelete(v: V) { AlertDialog.Builder(this).setTitle("Delete from phone?").setMessage(v.name + "\n\nThis removes the file from your phone for good.").setPositiveButton("Delete") { _, _ ->
+      try { val si = MediaOps.delete(this, listOf(v.uri)); if (si != null) startIntentSenderForResult(si, 77, null, 0, 0, 0) else { Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show(); load() } }
+      catch (_: Exception) { Toast.makeText(this, "Could not delete this file", Toast.LENGTH_SHORT).show() } }.setNegativeButton("Cancel", null).show() }
+  private fun videoMenu(v: V) { AlertDialog.Builder(this).setTitle(v.name).setItems(arrayOf("Play", "Share", "Remove from my list", "Delete from phone")) { _, w -> when (w) { 0 -> open(listOf(v), 0); 1 -> share(v.uri); 2 -> hideItem(v); else -> confirmDelete(v) } }.show() }
   private var curSongs = listOf<V>()
   private fun playlistsDlg() { val n = Playlists.names(this)
     AlertDialog.Builder(this).setTitle("Playlists").setItems((listOf("＋ New playlist") + n).toTypedArray()) { _, i -> if (i == 0) newPlaylist { render() } else openPlaylist(n[i - 1]) }.show() }
@@ -115,11 +120,13 @@ class HomeActivity : AppCompatActivity() {
           if (a == 0) { MusicService.start(this, u, nn, ar, k); startActivity(Intent(this, MusicActivity::class.java)) } else { Playlists.removeSong(this, name, u[k]); Toast.makeText(this, "Removed", Toast.LENGTH_SHORT).show() } }.show() }.show()
       else { MusicService.start(this, u, nn, ar, if (w == 2) u.indices.random() else 0); startActivity(Intent(this, MusicActivity::class.java)) } }.show() }
   private fun songMenu(s: V) { val key = s.uri.toString(); val fav = (prefs.getStringSet("favs", emptySet()) ?: emptySet<String>()).contains(key)
-    AlertDialog.Builder(this).setTitle(s.name).setItems(arrayOf("Add to playlist", if (fav) "Remove from favourites" else "Add to favourites", "Share")) { _, w -> when (w) {
+    AlertDialog.Builder(this).setTitle(s.name).setItems(arrayOf("Add to playlist", if (fav) "Remove from favourites" else "Add to favourites", "Share", "Remove from my list", "Delete from phone")) { _, w -> when (w) {
       0 -> { val n = Playlists.names(this); AlertDialog.Builder(this).setTitle("Add to playlist").setItems((listOf("＋ New playlist") + n).toTypedArray()) { _, i ->
           if (i == 0) newPlaylist { nm -> Playlists.add(this, nm, key, s.name, s.artist); Toast.makeText(this, "Added to $nm", Toast.LENGTH_SHORT).show() } else { Playlists.add(this, n[i - 1], key, s.name, s.artist); Toast.makeText(this, "Added to ${n[i - 1]}", Toast.LENGTH_SHORT).show() } }.show() }
       1 -> { val f = (prefs.getStringSet("favs", emptySet()) ?: emptySet<String>()).toMutableSet(); if (!f.add(key)) f.remove(key); prefs.edit().putStringSet("favs", HashSet(f)).apply(); render() }
-      else -> share(s.uri) } }.show() }
+      2 -> share(s.uri)
+      3 -> hideItem(s)
+      else -> confirmDelete(s) } }.show() }
   private fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
   private fun dur(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
   private fun chip(icon: Int, label: String, f: () -> Unit) {
@@ -140,6 +147,7 @@ class HomeActivity : AppCompatActivity() {
       while (c.moveToNext()) videos.add(V(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), c.getString(1) ?: "video", c.getLong(2), c.getLong(3), c.getString(4) ?: "Internal storage")) } } catch (_: Exception) {}
     try { contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DATE_ADDED), "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE")?.use { c ->
       while (c.moveToNext()) songs.add(V(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), c.getString(1) ?: "song", c.getLong(2), c.getLong(3), "", c.getString(4) ?: "", c.getLong(5))) } } catch (_: Exception) {}
+    val hid = MediaOps.hidden(this); if (hid.isNotEmpty()) { videos.removeAll { it.uri.toString() in hid }; songs.removeAll { it.uri.toString() in hid } }
     render()
   }
   private fun open(list: List<V>, i: Int) {
@@ -212,7 +220,7 @@ class HomeActivity : AppCompatActivity() {
       list.forEachIndexed { i, v -> rows.add(Row(v.uri, "▶", v.name, "${dur(v.ms)}  ·  %.1f MB".format(v.size / 1048576.0))); acts.add { open(list, i) } } }
     musicHdr?.let { lv.removeHeaderView(it) }; musicHdr = header; header?.let { lv.addHeaderView(it, null, false) }
     val useCards = tab == 0 && prefs.getBoolean("cards", true); grid.visibility = if (useCards) View.VISIBLE else View.GONE; lv.visibility = if (useCards) View.GONE else View.VISIBLE
-    if (useCards) { grid.adapter = cardAdapter(rows); grid.setOnItemClickListener { _, _, i, _ -> acts[i]() }; grid.setOnItemLongClickListener { _, _, i, _ -> rows[i].uri?.let { share(it) }; true } }
+    if (useCards) { grid.adapter = cardAdapter(rows); grid.setOnItemClickListener { _, _, i, _ -> acts[i]() }; grid.setOnItemLongClickListener { _, _, i, _ -> rows[i].uri?.let { u -> videos.firstOrNull { it.uri == u }?.let { vv -> videoMenu(vv) } ?: share(u) }; true } }
     lv.adapter = object : BaseAdapter() {
       override fun getCount() = rows.size; override fun getItem(i: Int) = rows[i]; override fun getItemId(i: Int) = i.toLong()
       override fun getView(i: Int, v: View?, p: ViewGroup): View { val r = rows[i]; val row = LinearLayout(this@HomeActivity).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(10)) }
@@ -227,6 +235,6 @@ class HomeActivity : AppCompatActivity() {
         row.addView(fl); row.addView(box); return row }
     }
     lv.setOnItemClickListener { _, _, i, _ -> val k = i - lv.headerViewsCount; if (k in acts.indices) acts[k]() }
-    lv.setOnItemLongClickListener { _, _, i, _ -> val k = i - lv.headerViewsCount; if (tab == 1 && k in curSongs.indices) songMenu(curSongs[k]) else if (k in rows.indices) rows[k].uri?.let { share(it) }; true }
+    lv.setOnItemLongClickListener { _, _, i, _ -> val k = i - lv.headerViewsCount; if (tab == 1 && k in curSongs.indices) songMenu(curSongs[k]) else if (k in rows.indices) rows[k].uri?.let { u -> videos.firstOrNull { it.uri == u }?.let { vv -> videoMenu(vv) } ?: share(u) }; true }
   }
 }

@@ -89,7 +89,7 @@ class DeckPanelView(c: Context) : View(c) {
 
   override fun onTouchEvent(e: MotionEvent): Boolean { when (e.actionMasked) {
       MotionEvent.ACTION_DOWN -> { parent?.requestDisallowInterceptTouchEvent(true); lastX = e.x; lastY = e.y
-        val k = keyAt(e.x, e.y); if (k >= 0) { down = k; if (k == 0 || k == 2) h.postDelayed(windStart, 350); invalidate(); return true }
+        val k = keyAt(e.x, e.y); if (k >= 0) { down = k; performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); if (k == 0 || k == 2) h.postDelayed(windStart, 350); invalidate(); return true }
         if (pillShuf.contains(e.x, e.y)) { onShuffle(); return true }
         if (pillRep.contains(e.x, e.y)) { onRepeat(); return true }
         val dx = e.x - kcx; val dy = e.y - kcy; if (dx * dx + dy * dy <= dp(42f) * dp(42f)) { knobDrag = true; return true }

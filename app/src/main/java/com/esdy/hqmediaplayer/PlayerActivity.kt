@@ -91,7 +91,7 @@ class PlayerActivity : AppCompatActivity() {
     opts = intent.getStringArrayListExtra("opts") ?: listOf()
     names = intent.getStringArrayListExtra("names") ?: uris.map { dname(it) }
     idx = intent.getIntExtra("index", 0); if (uris.isEmpty()) { finish(); return }
-    lib = try { LibVLC(this, engineArgs()) } catch (e: Exception) { LibVLC(this, arrayListOf("--no-drop-late-frames", "--no-skip-frames")) }; mp = MediaPlayer(lib); mp.attachViews(video, null, true, false)
+    lib = try { LibVLC(this, engineArgs()) } catch (e: Exception) { LibVLC(this, arrayListOf("--http-user-agent=ESDY-Player")) }; mp = MediaPlayer(lib); mp.attachViews(video, null, true, false)
     mp.setEventListener { e -> when (e.type) { MediaPlayer.Event.EndReached -> runOnUiThread { onEnd() }; MediaPlayer.Event.Vout -> if (e.voutCount > 0) voutSeen = true; MediaPlayer.Event.EncounteredError -> runOnUiThread { hud("Cannot play this stream. It may be offline or blocked.") } } }
     fun b(id: Int, f: () -> Unit) = findViewById<View>(id).setOnClickListener { f(); wake() }
     b(R.id.bBack) { finish() }; b(R.id.bPlay) { if (mp.isPlaying) mp.pause() else mp.play() }
@@ -220,7 +220,7 @@ class PlayerActivity : AppCompatActivity() {
   private fun dname(s: String): String { val u = Uri.parse(s)
     if (u.scheme == "content") try { contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0)?.let { n -> return n } } } catch (_: Exception) {}
     return u.lastPathSegment?.substringAfterLast('/') ?: "Video" }
-  private fun engineArgs(): ArrayList<String> = arrayListOf("--no-drop-late-frames", "--no-skip-frames", "--http-user-agent=ESDY-Player", "--freetype-rel-fontsize=" + SIZE_V[prefs.getInt("sub_size_i", 1)], "--freetype-color=" + COLOR_V[prefs.getInt("sub_color_i", 0)],
+  private fun engineArgs(): ArrayList<String> = arrayListOf("--http-user-agent=ESDY-Player", "--freetype-rel-fontsize=" + SIZE_V[prefs.getInt("sub_size_i", 1)], "--freetype-color=" + COLOR_V[prefs.getInt("sub_color_i", 0)],
     "--freetype-outline-thickness=" + OUT_V[prefs.getInt("sub_out_i", 2)], "--freetype-background-opacity=" + BG_V[prefs.getInt("sub_bg_i", 0)], "--sub-margin=" + POS_V[prefs.getInt("sub_pos_i", 0)]).also { if (prefs.getBoolean("sub_bold", false)) it.add("--freetype-bold") }
   private fun restartPlayer() { prefs.edit().putLong("pos:" + uris[idx], mp.time).apply(); recreate() }
   private fun choice(title: String, names: List<String>, key: String, def: Int, restart: Boolean) { AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names.toTypedArray(), prefs.getInt(key, def)) { d, w ->
