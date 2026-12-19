@@ -45,6 +45,7 @@ class DownloadActivity : AppCompatActivity() {
     val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     actions.addView(Button(this).apply { text = "＋ Add link"; setOnClickListener { addLink() } }, LinearLayout.LayoutParams(0, -2, 1f))
     actions.addView(Button(this).apply { text = "Refresh"; setOnClickListener { refresh() } }, LinearLayout.LayoutParams(0, -2, 1f))
+    actions.addView(Button(this).apply { text = "Browser"; setOnClickListener { startActivity(Intent(this@DownloadActivity, SmartBrowserActivity::class.java)) } }, LinearLayout.LayoutParams(0, -2, 1f))
     root.addView(actions)
     summary = TextView(this).apply { textSize = 12f; setTextColor(T.sub(this@DownloadActivity)); setPadding(dp(6), dp(10), dp(6), dp(8)) }
     root.addView(summary)
@@ -54,7 +55,11 @@ class DownloadActivity : AppCompatActivity() {
     root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     setContentView(root)
     refresh()
+    val incoming = intent.getStringExtra("download_url") ?: if (intent.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
+    if (!incoming.isNullOrBlank()) { enqueue(incoming.trim()); intent.removeExtra("download_url") }
   }
+
+  override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); val incoming = intent.getStringExtra("download_url") ?: intent.getStringExtra(Intent.EXTRA_TEXT); if (!incoming.isNullOrBlank()) enqueue(incoming.trim()) }
 
   override fun onResume() { super.onResume(); handler.post(poll) }
   override fun onPause() { super.onPause(); handler.removeCallbacks(poll) }
@@ -150,7 +155,8 @@ class DownloadActivity : AppCompatActivity() {
         e.status == DownloadManager.STATUS_FAILED && which == 0 -> prefs.getString("url_${e.id}", null)?.let { enqueue(it) }
         e.status != DownloadManager.STATUS_SUCCESSFUL && which == 0 -> manager.remove(e.id)
         else -> {
-          if (e.status == DownloadManager.STATUS_SUCCESSFUL) manager.remove(e.id)
+          // Removing an active row must also stop the underlying Android transfer.
+          manager.remove(e.id)
           val ids = (prefs.getStringSet("ids", emptySet()) ?: emptySet()).toMutableSet()
           ids.remove(e.id.toString()); prefs.edit().putStringSet("ids", ids).remove("url_${e.id}").apply()
         }

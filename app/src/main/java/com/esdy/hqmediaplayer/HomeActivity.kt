@@ -52,7 +52,7 @@ class HomeActivity : AppCompatActivity() {
     chip(R.drawable.ic_music, "Music") { tab = 1; folder = null; render() }; chip(R.drawable.ic_folder, "Browse") { ownNav = true; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
     chip(R.drawable.ic_globe, "Network") { val et = EditText(this); et.hint = "https://…/video.mkv"
       AlertDialog.Builder(this).setTitle("Play network stream").setView(et).setPositiveButton("Play") { _, _ -> openUrl(et.text.toString().trim()) }.show() }
-    chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Downloads") { startActivity(Intent(this, DownloadActivity::class.java)) }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
+    chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Downloads") { startActivity(Intent(this, DownloadActivity::class.java)) }; chip(R.drawable.ic_globe, "Smart Browser") { startActivity(Intent(this, SmartBrowserActivity::class.java)) }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
     gate { start() }; maybeWelcome(); showCrash()
   }
   private fun gate(f: () -> Unit) { if (!Pin.isSet(prefs) || unlocked) { f(); return }

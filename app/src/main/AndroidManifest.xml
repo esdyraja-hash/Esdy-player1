@@ -27,7 +27,15 @@
         <data android:mimeType="audio/*"/><data android:mimeType="application/ogg"/><data android:mimeType="application/x-flac"/></intent-filter>
     </activity>
     <activity android:name=".DiagActivity" android:exported="false"/>
-    <activity android:name=".DownloadActivity" android:exported="false"/>
+    <activity android:name=".DownloadActivity" android:exported="false" />
+    <activity android:name=".SmartBrowserActivity" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/><data android:scheme="https"/>
+      </intent-filter>
+    </activity>
     <activity android:name=".IptvActivity" android:exported="false"/>
     <activity android:name=".NetworkActivity" android:exported="false"/>
     <activity android:name=".SettingsActivity" android:exported="false"/>

@@ -1,0 +1,17 @@
+ESDY HQ Media Player v45.0 – Smart Browser / Downloader Integration
+
+Changes:
+- Added Smart Browser with address/search, back navigation, page sharing and Downloads shortcut.
+- Added Smart Browser home shortcut and Browser shortcut on Downloads screen.
+- Added Android Share-to-ESDY handling for shared text/URLs.
+- Detects direct media URLs exposed by WebView (common video/audio file extensions and media MIME download callbacks) and offers a Download action.
+- Avoids repeated prompts for multiple resources on one page.
+- Fixed queue removal so removing an active/failed item also removes its Android DownloadManager job.
+- Version name updated to 4.5.0.
+
+Limitations:
+- This is not yet a full custom IDM transfer engine. Android DownloadManager still owns transfers; manual pause/resume, segmented multi-connection downloads, speed limiting and a custom persistent scheduler are not implemented.
+- Detection is best-effort for direct media URLs exposed to WebView; it cannot guarantee detection of every site or format.
+- HLS/DASH playlists and protected streams are intentionally not extracted. No DRM, login, paywall or platform restrictions are bypassed.
+- YouTube/Instagram/TikTok do not become universally downloadable through this feature. Use official save/offline options where permitted.
+- Manifest XML and source wiring checks passed. A Gradle build and device test have NOT been run in this environment. Run GitHub Actions before installing.
