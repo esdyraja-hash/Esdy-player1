@@ -17,6 +17,8 @@ class SmartBrowserActivity : AppCompatActivity() {
   private lateinit var web: WebView
   private lateinit var address: EditText
   private lateinit var status: TextView
+  private lateinit var downloadChip: TextView
+  private var pendingMediaUrl = ""
   private val offered = LinkedHashSet<String>()
   private var lastOffered = ""
   private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -57,11 +59,30 @@ class SmartBrowserActivity : AppCompatActivity() {
         }
       }
       setDownloadListener { url, _, contentDisposition, mimeType, _ ->
-        if (url != null && isDirectMedia(url, mimeType)) offer(url, contentDisposition)
+        if (url != null && isDirectMedia(url, mimeType)) offer(url, contentDisposition, mimeType)
         else Toast.makeText(this@SmartBrowserActivity, "This download type is not supported here", Toast.LENGTH_SHORT).show()
       }
     }
-    root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+    val browserFrame = FrameLayout(this)
+    browserFrame.addView(web, FrameLayout.LayoutParams(-1, -1))
+    downloadChip = TextView(this).apply {
+      text = "⬇ Download"
+      textSize = 12f
+      setTextColor(Color.WHITE)
+      setPadding(dp(12), dp(7), dp(12), dp(7))
+      setBackgroundColor(Color.rgb(22, 132, 76))
+      elevation = dp(8).toFloat()
+      visibility = View.GONE
+      setOnClickListener {
+        val target = pendingMediaUrl
+        if (target.isNotBlank()) startActivity(Intent(this@SmartBrowserActivity, DownloadActivity::class.java).putExtra("download_url", target))
+      }
+    }
+    val chipParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+      topMargin = dp(12); marginEnd = dp(12)
+    }
+    browserFrame.addView(downloadChip, chipParams)
+    root.addView(browserFrame, LinearLayout.LayoutParams(-1, 0, 1f))
     val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
     bottom.addView(Button(this).apply { text = "Home"; setOnClickListener { web.loadUrl("https://www.google.com") } })
     bottom.addView(Button(this).apply { text = "Downloads"; setOnClickListener { startActivity(Intent(this@SmartBrowserActivity, DownloadActivity::class.java)) } })
@@ -92,15 +113,12 @@ class SmartBrowserActivity : AppCompatActivity() {
     val ext = listOf(".mp4", ".m4v", ".webm", ".mov", ".mkv", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".flac", ".wav")
     return ext.any { path.endsWith(it) } || mime?.lowercase()?.let { it.startsWith("video/") || it.startsWith("audio/") } == true
   }
-  private fun offer(url: String, disposition: String? = null) {
-    if (!isDirectMedia(url) || offered.isNotEmpty() || !offered.add(url) || isFinishing) return
-    lastOffered = url
+  private fun offer(url: String, disposition: String? = null, mimeType: String? = null) {
+    if (!isDirectMedia(url, mimeType) || isFinishing) return
     runOnUiThread {
-      status.text = "Direct media found · download option available"
-      AlertDialog.Builder(this).setTitle("Download this media?")
-        .setMessage("ESDY found a direct media file. Download only if you have permission to save it.\n\n${Uri.parse(url).lastPathSegment ?: "Media file"}")
-        .setPositiveButton("Download") { _, _ -> startActivity(Intent(this, DownloadActivity::class.java).putExtra("download_url", url)) }
-        .setNegativeButton("Not now", null).show()
+      pendingMediaUrl = url
+      downloadChip.visibility = View.VISIBLE
+      status.text = "Direct media found · tap the small Download button"
     }
   }
   override fun onBackPressed() { if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed() }
