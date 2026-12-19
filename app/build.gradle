@@ -9,7 +9,7 @@ android {
     upload { def ks = System.getenv('UPLOAD_KEYSTORE'); if (ks) { storeFile file(ks); storePassword System.getenv('UPLOAD_STORE_PASSWORD'); keyAlias System.getenv('UPLOAD_KEY_ALIAS'); keyPassword System.getenv('UPLOAD_KEY_PASSWORD') } }
   }
   buildTypes { debug { signingConfig signingConfigs.esdy }; release { signingConfig System.getenv('UPLOAD_KEYSTORE') ? signingConfigs.upload : signingConfigs.esdy } }
-  defaultConfig { applicationId 'com.esdy.hqmediaplayer'; minSdk 24; targetSdk 34; versionCode vc; versionName '4.5.0'
+  defaultConfig { applicationId 'com.esdy.hqmediaplayer'; minSdk 24; targetSdk 34; versionCode vc; versionName '4.6.0'
     ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
   kotlinOptions { jvmTarget = '17' }

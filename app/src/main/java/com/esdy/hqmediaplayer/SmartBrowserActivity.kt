@@ -1,108 +1,370 @@
 package com.esdy.hqmediaplayer
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Message
+import android.text.InputType
+import android.text.TextUtils
+import android.text.format.Formatter
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
-/** Built-in browser that offers downloads only for clearly exposed direct media files. */
+/**
+ * ESDY Smart Browser: a normal tabbed mobile browser (address bar, search, back/forward, reload, progress,
+ * tabs, new-window handling, fullscreen video, file upload, desktop site, regular file downloads).
+ * Media found on a page shows a quiet "Media" button instead of a pop-up; HLS/DASH playlists, DRM and
+ * protected streams are never extracted.
+ */
 class SmartBrowserActivity : AppCompatActivity() {
-  private lateinit var web: WebView
-  private lateinit var address: EditText
-  private lateinit var status: TextView
-  private val offered = LinkedHashSet<String>()
-  private var lastOffered = ""
-  private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+  private class Tab(val web: WebView) { val media = LinkedHashSet<String>(); var title = ""; var progress = 100 }
 
-  @SuppressLint("SetJavaScriptEnabled")
+  private val tabs = ArrayList<Tab>()
+  private var cur: Tab? = null
+  private lateinit var address: EditText
+  private lateinit var progressBar: ProgressBar
+  private lateinit var holder: FrameLayout
+  private lateinit var chip: TextView
+  private lateinit var reloadB: TextView
+  private lateinit var backB: TextView
+  private lateinit var fwdB: TextView
+  private lateinit var tabsB: TextView
+  private lateinit var fsHost: FrameLayout
+  private var customView: View? = null
+  private var customCb: WebChromeClient.CustomViewCallback? = null
+  private var desktop = false
+  private var fileCb: ValueCallback<Array<Uri>>? = null
+  private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    fileCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)); fileCb = null
+  }
+
+  private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+  private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+  private fun tabOf(v: WebView?) = tabs.firstOrNull { it.web === v }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(24), dp(8), dp(8)); setBackgroundColor(T.bg(this@SmartBrowserActivity)) }
-    val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-    bar.addView(Button(this).apply { text = "‹"; setOnClickListener { if (web.canGoBack()) web.goBack() else finish() } })
-    address = EditText(this).apply { hint = "Search or enter website"; isSingleLine = true; textSize = 14f; setTextColor(T.text(this@SmartBrowserActivity)); setHintTextColor(T.sub(this@SmartBrowserActivity)); setOnEditorActionListener { _, _, _ -> navigate(); true } }
-    bar.addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
-    bar.addView(Button(this).apply { text = "Go"; setOnClickListener { navigate() } })
-    root.addView(bar)
-    status = TextView(this).apply { text = "ESDY Smart Browser · downloads offered for direct media files only"; textSize = 11f; setTextColor(T.sub(this@SmartBrowserActivity)); setPadding(dp(6), dp(5), dp(6), dp(5)) }
-    root.addView(status)
-    web = WebView(this).apply {
-      settings.javaScriptEnabled = true
-      settings.domStorageEnabled = true
-      settings.javaScriptCanOpenWindowsAutomatically = false
-      settings.setSupportMultipleWindows(false)
-      webViewClient = object : WebViewClient() {
-        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { address.setText(url ?: ""); status.text = "Loading…" }
-        override fun onPageFinished(view: WebView?, url: String?) {
-          status.text = "Looking for direct downloadable media…"
-          // Inspect only URLs exposed by the page itself; no stream decryption or protected-source extraction.
-          view?.evaluateJavascript("(function(){return performance.getEntriesByType('resource').map(x=>x.name).filter(Boolean).join('\\n')})()") { result ->
-            val decoded = result?.trim('"')?.replace("\\n", "\n") ?: ""
-            decoded.lines().take(100).forEach { candidate -> if (isDirectMedia(candidate)) offer(candidate) }
-            if (lastOffered.isBlank()) status.text = "Page loaded · direct media detection active"
-          }
-        }
-        override fun onLoadResource(view: WebView?, url: String?) { if (url != null && isDirectMedia(url)) offer(url) }
-        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-          val u = request?.url ?: return false
-          if (u.scheme !in listOf("http", "https")) return true
-          return false
-        }
-      }
-      setDownloadListener { url, _, contentDisposition, mimeType, _ ->
-        if (url != null && isDirectMedia(url, mimeType)) offer(url, contentDisposition)
-        else Toast.makeText(this@SmartBrowserActivity, "This download type is not supported here", Toast.LENGTH_SHORT).show()
-      }
+    val c = this
+    val frame = FrameLayout(this)
+    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(T.bg(c)); setPadding(0, dp(24), 0, 0) }
+
+    // ---- top bar: address + reload/stop
+    val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(4), dp(4), dp(4)) }
+    address = EditText(this).apply {
+      hint = "Search or enter address"; textSize = 14f; maxLines = 1
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+      imeOptions = EditorInfo.IME_ACTION_GO; setSelectAllOnFocus(true)
+      setTextColor(T.text(c)); setHintTextColor(T.sub(c)); setPadding(dp(16), 0, dp(16), 0)
+      background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(T.chip(c)) }
+      setOnEditorActionListener { v, _, _ -> navigate(); hideKeyboard(); v.clearFocus(); true }
     }
-    root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
-    val bottom = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
-    bottom.addView(Button(this).apply { text = "Home"; setOnClickListener { web.loadUrl("https://www.google.com") } })
-    bottom.addView(Button(this).apply { text = "Downloads"; setOnClickListener { startActivity(Intent(this@SmartBrowserActivity, DownloadActivity::class.java)) } })
-    bottom.addView(Button(this).apply { text = "Share page"; setOnClickListener { val u = web.url ?: return@setOnClickListener; startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u), "Share page")) } })
+    top.addView(address, LinearLayout.LayoutParams(0, dp(44), 1f))
+    reloadB = tb("⟳") { cur?.web?.let { w -> if ((cur?.progress ?: 100) < 100) w.stopLoading() else w.reload() } }
+    top.addView(reloadB, LinearLayout.LayoutParams(dp(44), dp(44)))
+    root.addView(top)
+
+    progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+      max = 100; progressTintList = ColorStateList.valueOf(T.accent(c)); visibility = View.INVISIBLE
+    }
+    root.addView(progressBar, LinearLayout.LayoutParams(-1, dp(3)))
+
+    // ---- page area + floating media button
+    holder = FrameLayout(this)
+    chip = TextView(this).apply {
+      textSize = 13f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(dp(16), dp(10), dp(16), dp(10)); elevation = dp(6).toFloat()
+      background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(T.accent(c)) }
+      visibility = View.GONE; setOnClickListener { showMedia() }
+    }
+    holder.addView(chip, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(14)) })
+    root.addView(holder, LinearLayout.LayoutParams(-1, 0, 1f))
+
+    // ---- bottom bar: back, forward, home, tabs, menu
+    val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setBackgroundColor(T.nav(c)) }
+    backB = tb("‹", 28f) { cur?.web?.let { if (it.canGoBack()) it.goBack() } }
+    fwdB = tb("›", 28f) { cur?.web?.let { if (it.canGoForward()) it.goForward() } }
+    tabsB = tb("[1]", 16f) { showTabs() }
+    for (v in listOf(backB, fwdB, tb("⌂", 24f) { cur?.web?.loadUrl(HOME) }, tabsB, tb("⋮", 24f) { showMenu() })) bottom.addView(v, LinearLayout.LayoutParams(0, dp(48), 1f))
     root.addView(bottom)
-    setContentView(root)
-    val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-    val initial = intent.dataString ?: shared.lines().firstOrNull { it.startsWith("http://") || it.startsWith("https://") }.orEmpty()
-    if (initial.isNotBlank()) load(initial) else web.loadUrl("https://www.google.com")
+
+    fsHost = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
+    frame.addView(root, FrameLayout.LayoutParams(-1, -1))
+    frame.addView(fsHost, FrameLayout.LayoutParams(-1, -1))
+    setContentView(frame)
+
+    val start = urlFrom(intent)
+    openTab(if (start.isNotBlank()) start else HOME)
   }
 
+  // ---------- small UI helpers
+  private fun tb(label: String, size: Float = 22f, onClick: () -> Unit): TextView = TextView(this).apply {
+    text = label; textSize = size; gravity = Gravity.CENTER; setTextColor(T.text(this@SmartBrowserActivity))
+    val tv = TypedValue(); this@SmartBrowserActivity.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true)
+    if (tv.resourceId != 0) setBackgroundResource(tv.resourceId)
+    setOnClickListener { onClick() }
+  }
+  private fun hideKeyboard() { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(address.windowToken, 0) }
+  private fun updateNav() { val w = cur?.web; backB.alpha = if (w?.canGoBack() == true) 1f else 0.35f; fwdB.alpha = if (w?.canGoForward() == true) 1f else 0.35f }
+  private fun updateTabsBtn() { tabsB.text = "[${tabs.size}]" }
+  private fun updateChip() { val n = cur?.media?.size ?: 0; chip.visibility = if (n > 0 && customView == null) View.VISIBLE else View.GONE; chip.text = "⬇  Media ($n)" }
+  private fun applyProgress(p: Int) { progressBar.progress = p; progressBar.visibility = if (p in 1..99) View.VISIBLE else View.INVISIBLE; reloadB.text = if (p < 100) "✕" else "⟳" }
+
+  // ---------- tabs
+  private fun openTab(url: String?): Tab {
+    val t = Tab(newWeb()); tabs.add(t); show(t)
+    if (url != null && (url.startsWith("http://") || url.startsWith("https://"))) t.web.loadUrl(url)
+    return t
+  }
+  private fun show(t: Tab) {
+    cur?.let { it.web.onPause(); holder.removeView(it.web) }
+    cur = t
+    holder.addView(t.web, 0, FrameLayout.LayoutParams(-1, -1))
+    t.web.onResume()
+    address.setText(t.web.url ?: ""); applyProgress(t.progress); updateNav(); updateChip(); updateTabsBtn()
+  }
+  private fun closeTab(t: Tab) {
+    val i = tabs.indexOf(t); if (i < 0) return
+    tabs.removeAt(i)
+    holder.removeView(t.web)
+    if (cur === t) { cur = null; if (tabs.isEmpty()) openTab(HOME) else show(tabs[minOf(i, tabs.size - 1)]) }
+    t.web.stopLoading(); window.decorView.post { t.web.destroy() }; updateTabsBtn()
+  }
+  private fun showTabs() {
+    val names = tabs.map { t -> (if (t === cur) "● " else "    ") + (t.title.ifBlank { t.web.url ?: "New tab" }).take(60) }.toTypedArray()
+    AlertDialog.Builder(this).setTitle("Tabs (${tabs.size})")
+      .setItems(names) { _, i -> show(tabs[i]) }
+      .setPositiveButton("New tab") { _, _ -> openTab(HOME); address.requestFocus() }
+      .setNeutralButton("Close current") { _, _ -> cur?.let { closeTab(it) } }
+      .setNegativeButton("Cancel", null).show()
+  }
+
+  // ---------- menu
+  private fun showMenu() {
+    val items = arrayOf("New tab", "Share page", "Copy link", "Open in another browser", if (desktop) "✓ Desktop site" else "Desktop site", "Downloads", "Clear browsing data")
+    AlertDialog.Builder(this).setItems(items) { _, i ->
+      val u = cur?.web?.url
+      when (i) {
+        0 -> { openTab(HOME); address.requestFocus() }
+        1 -> if (u != null) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u), "Share page"))
+        2 -> if (u != null) { (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("link", u)); toast("Link copied") }
+        3 -> if (u != null) try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(u)), "Open with")) } catch (_: Exception) { toast("No other browser found") }
+        4 -> { desktop = !desktop; tabs.forEach { it.web.settings.userAgentString = if (desktop) DESKTOP_UA else null }; cur?.web?.reload() }
+        5 -> startActivity(Intent(this, DownloadActivity::class.java))
+        6 -> AlertDialog.Builder(this).setTitle("Clear browsing data?").setMessage("Removes cookies, site data, cache and history for all tabs.")
+          .setPositiveButton("Clear") { _, _ ->
+            CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData()
+            tabs.forEach { it.web.clearCache(true); it.web.clearHistory() }; updateNav(); toast("Browsing data cleared")
+          }.setNegativeButton("Cancel", null).show()
+        else -> {}
+      }
+    }.show()
+  }
+
+  // ---------- navigation
   private fun navigate() {
-    var value = address.text.toString().trim()
-    if (value.isBlank()) return
-    if (!value.contains("://")) value = if (value.contains(".") && !value.contains(" ")) "https://$value" else "https://www.google.com/search?q=" + Uri.encode(value)
-    load(value)
+    val t = address.text.toString().trim(); if (t.isEmpty()) return
+    cur?.web?.loadUrl(toUrl(t))
   }
-  private fun load(value: String) {
-    val u = Uri.parse(value)
-    if (u.scheme !in listOf("http", "https") || u.host.isNullOrBlank()) { Toast.makeText(this, "Enter a valid website address", Toast.LENGTH_SHORT).show(); return }
-    web.loadUrl(value)
+  private fun toUrl(s: String): String {
+    val search = "https://www.google.com/search?q=" + Uri.encode(s)
+    if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://.*").matches(s)) return if (s.startsWith("http://", true) || s.startsWith("https://", true)) s else search
+    val hostLike = !s.contains(' ') && (s.contains('.') || s.startsWith("localhost"))
+    if (!hostLike) return search
+    val local = s.startsWith("localhost") || Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?(/.*)?$").matches(s)
+    return (if (local) "http://" else "https://") + s
   }
+  private fun urlFrom(i: Intent?): String {
+    if (i == null) return ""
+    i.dataString?.takeIf { it.startsWith("http://") || it.startsWith("https://") }?.let { return it }
+    return Regex("https?://\\S+").find(i.getStringExtra(Intent.EXTRA_TEXT) ?: "")?.value ?: ""
+  }
+  override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); val u = urlFrom(intent); if (u.isNotBlank()) openTab(u) }
+
+  // ---------- media detection (quiet button, not a pop-up)
   private fun isDirectMedia(raw: String, mime: String? = null): Boolean {
     val u = try { Uri.parse(raw) } catch (_: Exception) { return false }
     if (u.scheme !in listOf("http", "https") || u.host.isNullOrBlank()) return false
     val path = (u.path ?: "").lowercase()
-    if (path.endsWith(".m3u8") || path.endsWith(".mpd") || path.endsWith(".mp4.m3u8")) return false
+    if (path.endsWith(".m3u8") || path.endsWith(".mpd")) return false
     val ext = listOf(".mp4", ".m4v", ".webm", ".mov", ".mkv", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".flac", ".wav")
     return ext.any { path.endsWith(it) } || mime?.lowercase()?.let { it.startsWith("video/") || it.startsWith("audio/") } == true
   }
-  private fun offer(url: String, disposition: String? = null) {
-    if (!isDirectMedia(url) || offered.isNotEmpty() || !offered.add(url) || isFinishing) return
-    lastOffered = url
-    runOnUiThread {
-      status.text = "Direct media found · download option available"
-      AlertDialog.Builder(this).setTitle("Download this media?")
-        .setMessage("ESDY found a direct media file. Download only if you have permission to save it.\n\n${Uri.parse(url).lastPathSegment ?: "Media file"}")
-        .setPositiveButton("Download") { _, _ -> startActivity(Intent(this, DownloadActivity::class.java).putExtra("download_url", url)) }
-        .setNegativeButton("Not now", null).show()
+  private fun addMedia(t: Tab?, url: String) {
+    if (t == null || t.media.size >= 40 || !isDirectMedia(url)) return
+    if (t.media.add(url) && t === cur) updateChip()
+  }
+  private fun showMedia() {
+    val list = cur?.media?.toList() ?: return
+    if (list.isEmpty()) return
+    if (list.size == 1) { mediaDialog(list[0]); return }
+    AlertDialog.Builder(this).setTitle("Media on this page")
+      .setItems(list.map { Uri.parse(it).lastPathSegment ?: it }.toTypedArray()) { _, i -> mediaDialog(list[i]) }
+      .setNegativeButton("Cancel", null).show()
+  }
+  private fun mediaDialog(url: String) {
+    val name = Uri.parse(url).lastPathSegment ?: "Media file"
+    AlertDialog.Builder(this).setTitle(name).setMessage("Download only if you have permission to save this file.")
+      .setPositiveButton("Download") { _, _ -> startDl(url, name, null) }
+      .setNeutralButton("Play") { _, _ -> startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(url))) }
+      .setNegativeButton("Cancel", null).show()
+  }
+
+  // ---------- downloads (any normal file, like a regular browser)
+  private fun askDownload(url: String, ua: String?, cd: String?, mime: String?, len: Long) {
+    if (!(url.startsWith("http://") || url.startsWith("https://"))) { toast("This kind of download can't be saved from here"); return }
+    val name = URLUtil.guessFileName(url, cd, mime)
+    val size = if (len > 0) "\n" + Formatter.formatShortFileSize(this, len) else ""
+    AlertDialog.Builder(this).setTitle("Download file?").setMessage(name + size + "\n\nSave only files you have permission to download.")
+      .setPositiveButton("Download") { _, _ -> startDl(url, name, ua) }
+      .setNegativeButton("Cancel", null).show()
+  }
+  private fun startDl(url: String, name: String, ua: String?) {
+    try {
+      Dl.enqueue(this, url, name, ua ?: cur?.web?.settings?.userAgentString, CookieManager.getInstance().getCookie(url), cur?.web?.url)
+      Toast.makeText(this, "Download started · Menu ▸ Downloads", Toast.LENGTH_LONG).show()
+    } catch (e: Exception) { toast("Couldn't start this download") }
+  }
+
+  // ---------- fullscreen video
+  @Suppress("DEPRECATION")
+  private fun setFullscreen(on: Boolean) {
+    window.decorView.systemUiVisibility = if (on) (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+      View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE) else View.SYSTEM_UI_FLAG_VISIBLE
+    requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+  }
+  private fun exitCustomView() {
+    val v = customView ?: return
+    fsHost.removeView(v); fsHost.visibility = View.GONE
+    customCb?.onCustomViewHidden(); customView = null; customCb = null
+    setFullscreen(false); updateChip()
+  }
+
+  // ---------- web clients
+  private val client = object : WebViewClient() {
+    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+      val t = tabOf(view) ?: return
+      t.media.clear()
+      if (t === cur) { if (!address.hasFocus()) address.setText(url ?: ""); updateChip(); updateNav() }
+    }
+    override fun onPageFinished(view: WebView?, url: String?) {
+      val t = tabOf(view) ?: return
+      if (t === cur) updateNav()
+      // Only URLs the page itself requested; nothing is decrypted or extracted.
+      view?.evaluateJavascript("JSON.stringify(performance.getEntriesByType('resource').map(function(x){return x.name}))") { r ->
+        try {
+          val s = if (r == null) null else org.json.JSONTokener(r).nextValue() as? String
+          if (s != null) { val a = org.json.JSONArray(s); for (i in 0 until minOf(a.length(), 300)) addMedia(t, a.getString(i)) }
+        } catch (_: Exception) {}
+      }
+    }
+    override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+      if (view != null && view === cur?.web) { if (!address.hasFocus()) address.setText(url ?: ""); updateNav() }
+    }
+    override fun onLoadResource(view: WebView?, url: String?) { if (url != null) addMedia(tabOf(view), url) }
+    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+      val u = request?.url ?: return false
+      val s = u.scheme?.lowercase()
+      if (s == "http" || s == "https") return false
+      if (s == "intent") {
+        try {
+          val fb = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url")
+          if (fb != null && (fb.startsWith("http://") || fb.startsWith("https://"))) view?.loadUrl(fb)
+        } catch (_: Exception) {}
+        return true
+      }
+      if (s in listOf("tel", "mailto", "sms", "geo")) { try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: Exception) {} }
+      return true
+    }
+    override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+      if (view == null || request == null || !request.isForMainFrame) return
+      val url = request.url.toString()
+      val u = TextUtils.htmlEncode(url); val msg = TextUtils.htmlEncode(error?.description?.toString() ?: "The page failed to load")
+      view.loadDataWithBaseURL(url, "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:sans-serif;padding:32px;color-scheme:light dark}</style></head>" +
+        "<body><h2>Can't open this page</h2><p>$msg</p><p style='word-break:break-all;opacity:.7'>$u</p><p><a href='$u'>Try again</a></p></body></html>", "text/html", "utf-8", url)
+    }
+    override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: android.net.http.SslError?) {
+      handler?.cancel(); toast("Blocked: this site's security certificate isn't valid")
     }
   }
-  override fun onBackPressed() { if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed() }
-  override fun onDestroy() { if (::web.isInitialized) { web.stopLoading(); web.destroy() }; super.onDestroy() }
+
+  private val chrome = object : WebChromeClient() {
+    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+      val t = tabOf(view) ?: return
+      t.progress = newProgress; if (t === cur) applyProgress(newProgress)
+    }
+    override fun onReceivedTitle(view: WebView?, title: String?) { tabOf(view)?.title = title ?: "" }
+    override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?): Boolean {
+      if (!isUserGesture || resultMsg == null) return false   // blocks pop-up spam; real link taps open a new tab
+      val t = openTab(null)
+      (resultMsg.obj as WebView.WebViewTransport).webView = t.web; resultMsg.sendToTarget(); return true
+    }
+    override fun onCloseWindow(window: WebView?) { tabOf(window)?.let { closeTab(it) } }
+    override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+      if (view == null) return
+      if (customView != null) { callback?.onCustomViewHidden(); return }
+      customView = view; customCb = callback
+      fsHost.addView(view, FrameLayout.LayoutParams(-1, -1)); fsHost.visibility = View.VISIBLE
+      setFullscreen(true); updateChip()
+    }
+    override fun onHideCustomView() { exitCustomView() }
+    override fun onShowFileChooser(webView: WebView?, filePathCallback: ValueCallback<Array<Uri>>?, fileChooserParams: WebChromeClient.FileChooserParams?): Boolean {
+      val p = fileChooserParams ?: return false
+      fileCb?.onReceiveValue(null); fileCb = filePathCallback
+      return try { chooser.launch(p.createIntent()); true } catch (_: Exception) { fileCb = null; false }
+    }
+  }
+
+  @SuppressLint("SetJavaScriptEnabled")
+  private fun newWeb(): WebView = WebView(this).apply {
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = true
+    settings.setSupportMultipleWindows(true)
+    settings.javaScriptCanOpenWindowsAutomatically = false
+    settings.setSupportZoom(true); settings.builtInZoomControls = true; settings.displayZoomControls = false
+    settings.useWideViewPort = true; settings.loadWithOverviewMode = true
+    settings.allowFileAccess = false; settings.allowContentAccess = false
+    if (desktop) settings.userAgentString = DESKTOP_UA
+    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    webViewClient = client; webChromeClient = chrome
+    setDownloadListener { url, ua, cd, mime, len -> if (url != null) askDownload(url, ua, cd, mime, len) }
+  }
+
+  // ---------- lifecycle
+  override fun onBackPressed() {
+    when {
+      customView != null -> exitCustomView()
+      cur?.web?.canGoBack() == true -> cur?.web?.goBack()
+      tabs.size > 1 -> cur?.let { closeTab(it) }
+      else -> super.onBackPressed()
+    }
+  }
+  override fun onPause() { cur?.web?.onPause(); super.onPause() }
+  override fun onResume() { super.onResume(); cur?.web?.onResume() }
+  override fun onDestroy() {
+    exitCustomView()
+    fileCb?.onReceiveValue(null); fileCb = null
+    tabs.forEach { it.web.stopLoading(); holder.removeView(it.web); it.web.destroy() }
+    tabs.clear()
+    super.onDestroy()
+  }
+
+  companion object {
+    private const val HOME = "https://www.google.com"
+    private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+  }
 }

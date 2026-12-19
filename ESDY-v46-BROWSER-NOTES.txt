@@ -1,0 +1,23 @@
+ESDY HQ Media Player v46.0 - Normal-browser Smart Browser + download fixes
+
+Smart Browser (rewritten, SmartBrowserActivity.kt)
+- Address bar: search or URL, select-all on focus, keyboard Go key, localhost/IP use http, everything else https, other text searches Google.
+- Bottom bar: Back, Forward, Home, Tabs, Menu. Top bar: Reload / Stop with a loading progress line.
+- Tabs: links that open a new window open in a new tab; pop-ups without a tap are blocked; tab switcher; Back closes extra tabs.
+- Fullscreen web video, file upload buttons, pinch zoom, third-party cookies for logins/embeds.
+- Menu: New tab, Share page, Copy link, Open in another browser, Desktop site, Downloads, Clear browsing data.
+- Friendly error page, blocked invalid HTTPS certificates, tel:/mailto:/sms:/geo: links, intent:// fallback URLs.
+- Normal downloads: any file the site offers asks "Download file?" and is queued like a regular browser (cookies, user agent and referer are sent).
+- Direct media on a page no longer pops up a dialog (and no longer only once per session): a floating "Media (n)" button lists it with Download / Play.
+- Opening a link from another app while the browser is open adds a new tab instead of a second browser window.
+- HLS/DASH playlists, DRM and protected streams are still never extracted.
+
+Player download button
+- Now queues the download in the background: the video keeps playing, no screen switch, no picture-in-picture side effect, resumes nothing needed.
+- Sends the same User-Agent / Referer the player uses, ignores double taps, hidden while the screen is locked.
+
+Shared
+- New Dl.kt queues downloads for Downloads screen, browser and player. DownloadActivity accepts optional name/user-agent/cookie/referer extras.
+- Version name 4.6.0.
+
+Not verified: no Gradle build or device test was possible here. Run GitHub Actions and test on a phone before relying on it.

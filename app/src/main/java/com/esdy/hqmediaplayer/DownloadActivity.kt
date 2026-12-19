@@ -56,10 +56,10 @@ class DownloadActivity : AppCompatActivity() {
     setContentView(root)
     refresh()
     val incoming = intent.getStringExtra("download_url") ?: if (intent.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
-    if (!incoming.isNullOrBlank()) { enqueue(incoming.trim()); intent.removeExtra("download_url") }
+    if (!incoming.isNullOrBlank()) { enqueue(incoming.trim(), intent); intent.removeExtra("download_url") }
   }
 
-  override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); val incoming = intent.getStringExtra("download_url") ?: intent.getStringExtra(Intent.EXTRA_TEXT); if (!incoming.isNullOrBlank()) enqueue(incoming.trim()) }
+  override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); val incoming = intent.getStringExtra("download_url") ?: intent.getStringExtra(Intent.EXTRA_TEXT); if (!incoming.isNullOrBlank()) enqueue(incoming.trim(), intent) }
 
   override fun onResume() { super.onResume(); handler.post(poll) }
   override fun onPause() { super.onPause(); handler.removeCallbacks(poll) }
@@ -72,20 +72,9 @@ class DownloadActivity : AppCompatActivity() {
       .setNegativeButton("Cancel", null).show()
   }
 
-  private fun enqueue(raw: String) {
+  private fun enqueue(raw: String, from: Intent? = null) {
     try {
-      val uri = Uri.parse(raw)
-      if (uri.scheme !in listOf("http", "https") || uri.host.isNullOrBlank()) throw IllegalArgumentException()
-      var name = uri.lastPathSegment?.let { URLDecoder.decode(it, "UTF-8") }?.substringAfterLast('/') ?: ""
-      name = name.substringBefore('?').replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_").take(120)
-      if (name.isBlank() || !name.contains('.')) name = "esdy_download_${System.currentTimeMillis()}.bin"
-      val req = DownloadManager.Request(uri).setTitle(name)
-        .setDescription("ESDY HQ Media Player")
-        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setAllowedOverMetered(true).setAllowedOverRoaming(false)
-        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "ESDY/$name")
-      val id = manager.enqueue(req)
-      prefs.edit().putStringSet("ids", (prefs.getStringSet("ids", emptySet()) ?: emptySet()).toMutableSet().apply { add(id.toString()) }).putString("url_$id", raw).apply()
+      Dl.enqueue(this, raw, from?.getStringExtra("download_name"), from?.getStringExtra("download_ua"), from?.getStringExtra("download_cookie"), from?.getStringExtra("download_referer"))
       Toast.makeText(this, "Added to ESDY download queue", Toast.LENGTH_SHORT).show()
       refresh()
     } catch (_: Exception) {

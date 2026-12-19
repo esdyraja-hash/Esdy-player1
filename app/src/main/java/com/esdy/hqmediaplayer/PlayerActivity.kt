@@ -55,7 +55,7 @@ class PlayerActivity : AppCompatActivity() {
   private class QA(val id: String, val icon: String, val label: String, val act: () -> Unit, val on: () -> Boolean = { false })
   private lateinit var lib: LibVLC; private lateinit var mp: MediaPlayer; private lateinit var am: AudioManager
   private lateinit var video: VLCVideoLayout; private lateinit var hud: TextView; private lateinit var seek: SeekBar
-  private var downloadAction: TextView? = null
+  private var downloadAction: TextView? = null; private val queuedDownloads = HashSet<String>()
   private lateinit var top: View; private lateinit var bottom: View; private lateinit var qa: LinearLayout; private lateinit var night: View
   private lateinit var panelHost: View; private lateinit var panel: LinearLayout; private lateinit var bPlay: ImageButton; private lateinit var bDec: Button; private lateinit var bUnlock: View
   private val h = Handler(Looper.getMainLooper()); private val prefs by lazy { getSharedPreferences("esdy", 0) }
@@ -98,7 +98,7 @@ class PlayerActivity : AppCompatActivity() {
     fun b(id: Int, f: () -> Unit) = findViewById<View>(id).setOnClickListener { f(); wake() }
     b(R.id.bBack) { finish() }; b(R.id.bPlay) { if (mp.isPlaying) mp.pause() else mp.play() }
     b(R.id.bPrev) { if (mp.time > 5000 || idx == 0) mp.time = 0 else load(idx - 1) }; b(R.id.bNext) { if (idx < uris.size - 1) load(idx + 1) }
-    b(R.id.bLock) { locked = true; showUi(false); bUnlock.visibility = View.VISIBLE }; b(R.id.bUnlock) { locked = false; bUnlock.visibility = View.GONE; showUi(true) }
+    b(R.id.bLock) { locked = true; showUi(false); bUnlock.visibility = View.VISIBLE; refreshDownloadAction() }; b(R.id.bUnlock) { locked = false; bUnlock.visibility = View.GONE; showUi(true); refreshDownloadAction() }
     b(R.id.bAr) { aspI = (aspI + 1) % scales.size; mp.videoScale = scales[aspI]; hud(scaleNames[aspI]) }; b(R.id.bPip) { pip() }
     b(R.id.bCast) { castP() }; b(R.id.bAud) { audioP() }; b(R.id.bSub) { subP() }; b(R.id.bDec) { decoderDlg() }; b(R.id.bMore) { moreP() }
     seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -264,11 +264,12 @@ class PlayerActivity : AppCompatActivity() {
       elevation = dp(8).toFloat(); visibility = View.GONE
       setOnClickListener {
         val raw = uris.getOrNull(idx) ?: return@setOnClickListener
-        if (isDownloadableRemoteMedia(raw)) {
-          startActivity(Intent(this@PlayerActivity, DownloadActivity::class.java).putExtra("download_url", raw))
-        } else {
-          Toast.makeText(this@PlayerActivity, "Only direct media file links can be downloaded", Toast.LENGTH_SHORT).show()
-        }
+        if (!isDownloadableRemoteMedia(raw)) { Toast.makeText(this@PlayerActivity, "Only direct media file links can be downloaded", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+        if (!queuedDownloads.add(raw)) { Toast.makeText(this@PlayerActivity, "Already in your download queue", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+        // Download in the background: the video keeps playing and no other screen opens. Same user agent / referer the player uses.
+        val o = opts.getOrNull(idx)?.split("\u0001")
+        try { Dl.enqueue(this@PlayerActivity, raw, null, o?.getOrNull(0), null, o?.getOrNull(1)); Toast.makeText(this@PlayerActivity, "Download started · see Home ▸ Downloads", Toast.LENGTH_LONG).show() }
+        catch (e: Exception) { queuedDownloads.remove(raw); Toast.makeText(this@PlayerActivity, "Couldn't start this download", Toast.LENGTH_SHORT).show() }
       }
     }
     root.addView(action, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
@@ -276,6 +277,8 @@ class PlayerActivity : AppCompatActivity() {
     })
     downloadAction = action
   }
+
+  private fun refreshDownloadAction() { downloadAction?.visibility = if (!locked && uris.isNotEmpty() && idx in uris.indices && isDownloadableRemoteMedia(uris[idx])) View.VISIBLE else View.GONE }
 
   private fun isDownloadableRemoteMedia(raw: String): Boolean {
     val u = try { Uri.parse(raw) } catch (_: Exception) { return false }
@@ -288,7 +291,7 @@ class PlayerActivity : AppCompatActivity() {
   // ---------- loading / decoding
   private fun load(i: Int) {
     if (i != idx) recovers = 0; idx = i; voutSeen = false; prefs.edit().putString("last", uris[i]).apply(); Recent.add(this, uris[i], names.getOrElse(i) { "" }); val u = Uri.parse(uris[i]); findViewById<TextView>(R.id.title).text = names.getOrElse(i) { "" }
-    downloadAction?.visibility = if (isDownloadableRemoteMedia(uris[i])) View.VISIBLE else View.GONE
+    refreshDownloadAction()
     try { pfd?.close() } catch (_: Exception) {}; pfd = null
     val m = try { if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u) } catch (e: Throwable) { Toast.makeText(this, "Cannot open this file. Try opening it from the folders inside the app.", Toast.LENGTH_LONG).show(); finish(); return }
     when (hw) { 0 -> m.setHWDecoderEnabled(true, false); 1 -> m.setHWDecoderEnabled(true, true); else -> m.setHWDecoderEnabled(false, false) }
