@@ -55,6 +55,7 @@ class PlayerActivity : AppCompatActivity() {
   private class QA(val id: String, val icon: String, val label: String, val act: () -> Unit, val on: () -> Boolean = { false })
   private lateinit var lib: LibVLC; private lateinit var mp: MediaPlayer; private lateinit var am: AudioManager
   private lateinit var video: VLCVideoLayout; private lateinit var hud: TextView; private lateinit var seek: SeekBar
+  private var downloadAction: TextView? = null
   private lateinit var top: View; private lateinit var bottom: View; private lateinit var qa: LinearLayout; private lateinit var night: View
   private lateinit var panelHost: View; private lateinit var panel: LinearLayout; private lateinit var bPlay: ImageButton; private lateinit var bDec: Button; private lateinit var bUnlock: View
   private val h = Handler(Looper.getMainLooper()); private val prefs by lazy { getSharedPreferences("esdy", 0) }
@@ -84,6 +85,7 @@ class PlayerActivity : AppCompatActivity() {
     am = getSystemService(AUDIO_SERVICE) as AudioManager
     MusicService.instance?.pause()
     video = findViewById(R.id.video); hud = findViewById(R.id.hud); seek = findViewById(R.id.seek); top = findViewById(R.id.top); bottom = findViewById(R.id.bottom)
+    setupDownloadAction()
     qa = findViewById(R.id.qa); night = findViewById(R.id.night); panelHost = findViewById(R.id.panelHost); panel = findViewById(R.id.panel)
     bPlay = findViewById(R.id.bPlay); bDec = findViewById(R.id.bDec); bUnlock = findViewById(R.id.bUnlock)
     subBox = findViewById(R.id.subBox); subL1 = findViewById(R.id.subL1); subL2 = findViewById(R.id.subL2); subL1.movementMethod = LinkMovementMethod.getInstance(); subL1.highlightColor = 0
@@ -250,9 +252,43 @@ class PlayerActivity : AppCompatActivity() {
   private fun gp(k: String) = prefs.getBoolean(k, true)
   private fun wake() { if (locked) return; showUi(true); h.removeCallbacks(hideUi); h.postDelayed(hideUi, 4000) }
 
+  // ---------- small IDM-style action for supported direct remote media files
+  private fun setupDownloadAction() {
+    val root = findViewById<FrameLayout>(android.R.id.content).getChildAt(0) as? FrameLayout ?: return
+    val action = TextView(this).apply {
+      text = "⬇ Download"; textSize = 12f; setTextColor(0xFFFFFFFF.toInt())
+      gravity = Gravity.CENTER; setPadding(dp(12), dp(8), dp(12), dp(8))
+      background = android.graphics.drawable.GradientDrawable().apply {
+        cornerRadius = dp(18).toFloat(); setColor(0xDD202A35.toInt()); setStroke(dp(1), 0x88FFFFFF.toInt())
+      }
+      elevation = dp(8).toFloat(); visibility = View.GONE
+      setOnClickListener {
+        val raw = uris.getOrNull(idx) ?: return@setOnClickListener
+        if (isDownloadableRemoteMedia(raw)) {
+          startActivity(Intent(this@PlayerActivity, DownloadActivity::class.java).putExtra("download_url", raw))
+        } else {
+          Toast.makeText(this@PlayerActivity, "Only direct media file links can be downloaded", Toast.LENGTH_SHORT).show()
+        }
+      }
+    }
+    root.addView(action, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+      topMargin = dp(96); marginEnd = dp(12)
+    })
+    downloadAction = action
+  }
+
+  private fun isDownloadableRemoteMedia(raw: String): Boolean {
+    val u = try { Uri.parse(raw) } catch (_: Exception) { return false }
+    if (u.scheme !in listOf("http", "https") || u.host.isNullOrBlank()) return false
+    val path = (u.path ?: "").lowercase()
+    if (path.endsWith(".m3u8") || path.endsWith(".mpd")) return false
+    return listOf(".mp4", ".m4v", ".webm", ".mov", ".mkv", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".flac", ".wav").any { path.endsWith(it) }
+  }
+
   // ---------- loading / decoding
   private fun load(i: Int) {
     if (i != idx) recovers = 0; idx = i; voutSeen = false; prefs.edit().putString("last", uris[i]).apply(); Recent.add(this, uris[i], names.getOrElse(i) { "" }); val u = Uri.parse(uris[i]); findViewById<TextView>(R.id.title).text = names.getOrElse(i) { "" }
+    downloadAction?.visibility = if (isDownloadableRemoteMedia(uris[i])) View.VISIBLE else View.GONE
     try { pfd?.close() } catch (_: Exception) {}; pfd = null
     val m = try { if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u) } catch (e: Throwable) { Toast.makeText(this, "Cannot open this file. Try opening it from the folders inside the app.", Toast.LENGTH_LONG).show(); finish(); return }
     when (hw) { 0 -> m.setHWDecoderEnabled(true, false); 1 -> m.setHWDecoderEnabled(true, true); else -> m.setHWDecoderEnabled(false, false) }

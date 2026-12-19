@@ -15,3 +15,16 @@ Limitations:
 - HLS/DASH playlists and protected streams are intentionally not extracted. No DRM, login, paywall or platform restrictions are bypassed.
 - YouTube/Instagram/TikTok do not become universally downloadable through this feature. Use official save/offline options where permitted.
 - Manifest XML and source wiring checks passed. A Gradle build and device test have NOT been run in this environment. Run GitHub Actions before installing.
+
+
+ESDY HQ Media Player v45.1 – Player Download Overlay
+
+Changes:
+- Added a compact floating Download action at the top-right of the video player for direct HTTP/HTTPS media URLs with supported file extensions.
+- The action remains available independently of the player's auto-hiding playback controls.
+- Tapping it opens the existing ESDY Downloads queue with the current direct media URL.
+- Local files and HLS/DASH playlists do not show the action.
+
+Verification:
+- Source wiring inspected against the existing DownloadActivity download_url entry point.
+- A Gradle build and Android device test have NOT been run here; GitHub Actions must pass before installing.
