@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Paste your free SubDL API key between the tags (subdl.com, account, API). Users then never have to enter anything. -->
-    <string name="subdl_key" translatable="false"></string>
-</resources>

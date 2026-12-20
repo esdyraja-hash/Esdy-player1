@@ -1,6 +1,0 @@
-ESDY v44.0 Downloader Foundation – Fix 1
-
-GitHub Actions reported: DownloadActivity.kt line 63, unresolved reference: singleLine.
-Fixed the EditText Kotlin property to isSingleLine.
-
-This is a source-level correction only. An Android Gradle build and device test have NOT yet been run after this fix. Run GitHub Actions and inspect the result before treating the APK as verified.
