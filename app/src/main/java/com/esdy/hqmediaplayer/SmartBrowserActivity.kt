@@ -121,7 +121,13 @@ class SmartBrowserActivity : AppCompatActivity() {
   private fun hideKeyboard() { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(address.windowToken, 0) }
   private fun updateNav() { val w = cur?.web; backB.alpha = if (w?.canGoBack() == true) 1f else 0.35f; fwdB.alpha = if (w?.canGoForward() == true) 1f else 0.35f }
   private fun updateTabsBtn() { tabsB.text = "[${tabs.size}]" }
-  private fun updateChip() { val n = cur?.media?.size ?: 0; chip.visibility = if (n > 0 && customView == null) View.VISIBLE else View.GONE; chip.text = "⬇  Media ($n)" }
+  private fun updateChip() {
+    val t = cur
+    val ready = t?.web?.url?.startsWith("http") == true
+    val n = t?.media?.size ?: 0
+    chip.visibility = if (ready && customView == null) View.VISIBLE else View.GONE
+    chip.text = if (n > 0) "⬇  Media ($n)" else "⬇  Grab"
+  }
   private fun applyProgress(p: Int) { progressBar.progress = p; progressBar.visibility = if (p in 1..99) View.VISIBLE else View.INVISIBLE; reloadB.text = if (p < 100) "✕" else "⟳" }
 
   // ---------- tabs
@@ -200,21 +206,47 @@ class SmartBrowserActivity : AppCompatActivity() {
     val u = try { Uri.parse(raw) } catch (_: Exception) { return false }
     if (u.scheme !in listOf("http", "https") || u.host.isNullOrBlank()) return false
     val path = (u.path ?: "").lowercase()
-    if (path.endsWith(".m3u8") || path.endsWith(".mpd")) return false
+    val type = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+    // Playlists and protected/opaque sources are deliberately not treated as downloadable files.
+    if (path.endsWith(".m3u8") || path.endsWith(".mpd") || type.contains("mpegurl") || type == "application/dash+xml") return false
+    if (type.isNotEmpty() && !(type.startsWith("video/") || type.startsWith("audio/"))) return false
     val ext = listOf(".mp4", ".m4v", ".webm", ".mov", ".mkv", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".flac", ".wav")
-    return ext.any { path.endsWith(it) } || mime?.lowercase()?.let { it.startsWith("video/") || it.startsWith("audio/") } == true
+    return ext.any { path.endsWith(it) } || type.startsWith("video/") || type.startsWith("audio/")
   }
-  private fun addMedia(t: Tab?, url: String) {
-    if (t == null || t.media.size >= 40 || !isDirectMedia(url)) return
+  private fun addMedia(t: Tab?, url: String, mime: String? = null) {
+    if (t == null || t.media.size >= 40 || !isDirectMedia(url, mime)) return
     if (t.media.add(url) && t === cur) updateChip()
   }
+  private fun collectDomMedia(view: WebView?, tab: Tab?, done: (() -> Unit)? = null) {
+    if (view == null || tab == null || !tabs.contains(tab)) { done?.invoke(); return }
+    view.evaluateJavascript(DOM_MEDIA_SCAN) { result ->
+      try {
+        val encoded = if (result == null) null else org.json.JSONTokener(result).nextValue() as? String
+        if (encoded != null) {
+          val arr = org.json.JSONArray(encoded)
+          for (i in 0 until minOf(arr.length(), 80)) {
+            val item = arr.optJSONObject(i) ?: continue
+            addMedia(tab, item.optString("url"), item.optString("type").takeIf { it.isNotBlank() })
+          }
+        }
+      } catch (_: Exception) { /* Ignore malformed or page-controlled values. */ }
+      if (tab === cur) updateChip()
+      done?.invoke()
+    }
+  }
   private fun showMedia() {
-    val list = cur?.media?.toList() ?: return
-    if (list.isEmpty()) return
-    if (list.size == 1) { mediaDialog(list[0]); return }
-    AlertDialog.Builder(this).setTitle("Media on this page")
-      .setItems(list.map { Uri.parse(it).lastPathSegment ?: it }.toTypedArray()) { _, i -> mediaDialog(list[i]) }
-      .setNegativeButton("Cancel", null).show()
+    val t = cur ?: return
+    collectDomMedia(t.web, t) {
+      val list = t.media.toList()
+      if (list.isEmpty()) {
+        AlertDialog.Builder(this).setTitle("No direct media found")
+          .setMessage("This page has not exposed a downloadable MP4, audio file, or other direct media URL. Some embedded players use inaccessible cross-origin frames, segmented streams, or protected playback. ESDY will not bypass those restrictions.")
+          .setPositiveButton("OK", null).show()
+      } else if (list.size == 1) mediaDialog(list[0])
+      else AlertDialog.Builder(this).setTitle("Media on this page")
+        .setItems(list.map { Uri.parse(it).lastPathSegment ?: it }.toTypedArray()) { _, i -> mediaDialog(list[i]) }
+        .setNegativeButton("Cancel", null).show()
+    }
   }
   private fun mediaDialog(url: String) {
     val name = Uri.parse(url).lastPathSegment ?: "Media file"
@@ -265,11 +297,17 @@ class SmartBrowserActivity : AppCompatActivity() {
       val t = tabOf(view) ?: return
       if (t === cur) updateNav()
       // Only URLs the page itself requested; nothing is decrypted or extracted.
-      view?.evaluateJavascript("JSON.stringify(performance.getEntriesByType('resource').map(function(x){return x.name}))") { r ->
+      val w = view ?: return
+      w.evaluateJavascript("JSON.stringify(performance.getEntriesByType('resource').map(function(x){return x.name}))") { r ->
         try {
           val s = if (r == null) null else org.json.JSONTokener(r).nextValue() as? String
           if (s != null) { val a = org.json.JSONArray(s); for (i in 0 until minOf(a.length(), 300)) addMedia(t, a.getString(i)) }
         } catch (_: Exception) {}
+        // Many players attach the actual source after the document's load event.
+        collectDomMedia(w, t)
+        w.postDelayed({ if (w.url == url) collectDomMedia(w, t) }, 1200)
+        w.postDelayed({ if (w.url == url) collectDomMedia(w, t) }, 3500)
+        w.postDelayed({ if (w.url == url) collectDomMedia(w, t) }, 7000)
       }
     }
     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -364,6 +402,42 @@ class SmartBrowserActivity : AppCompatActivity() {
   }
 
   companion object {
+    // Reads only media URLs exposed by ordinary HTML5 elements. Same-origin iframes are
+    // inspectable; cross-origin frames, blob URLs, manifests and protected streams are not.
+    private const val DOM_MEDIA_SCAN = """
+      (function(){
+        var out=[], seen={};
+        function add(u,t){
+          if(!u || typeof u!=='string' || seen[u]) return;
+          if(u.indexOf('http://')!==0 && u.indexOf('https://')!==0) return;
+          var low=u.toLowerCase().split('?')[0];
+          if(low.endsWith('.m3u8') || low.endsWith('.mpd')) return;
+          if(t && !(t.toLowerCase().indexOf('video/')===0 || t.toLowerCase().indexOf('audio/')===0)) return;
+          seen[u]=1; out.push({url:u,type:t||''});
+        }
+        function scan(d){
+          try {
+            var els=d.querySelectorAll('video,audio,source');
+            for(var i=0;i<els.length && out.length<80;i++){
+              var e=els[i], tag=(e.tagName||'').toLowerCase();
+              if((tag==='video' || tag==='audio') && (e.mediaKeys || e.webkitKeys)) continue;
+              var u=(tag==='video' || tag==='audio') ? (e.currentSrc || e.src || '') : (e.src || '');
+              var typ=e.getAttribute('type') || (tag==='video'?'video/*':(tag==='audio'?'audio/*':''));
+              add(u,typ);
+              if(tag==='video' || tag==='audio'){
+                var ss=e.querySelectorAll('source');
+                for(var j=0;j<ss.length && out.length<80;j++) add(ss[j].src,ss[j].getAttribute('type')||typ);
+              }
+            }
+            var frames=d.querySelectorAll('iframe');
+            for(var k=0;k<frames.length && out.length<80;k++){
+              try { var fd=frames[k].contentDocument; if(fd) scan(fd); } catch(ignore) {}
+            }
+          } catch(ignore) {}
+        }
+        scan(document); return JSON.stringify(out);
+      })();
+    """
     private const val HOME = "https://www.google.com"
     private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
   }
