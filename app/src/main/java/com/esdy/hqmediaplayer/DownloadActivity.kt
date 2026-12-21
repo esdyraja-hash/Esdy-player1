@@ -152,7 +152,7 @@ class DownloadActivity : AppCompatActivity() {
     ts.forEach { t -> rows[t.id]?.let { bind(it, t) } }
     val active = m.activeCount()
     summary.text = "${ts.size} download(s) · $active active" + (if (active > 0) " · ${fmt(m.totalSpeed())}/s" else "") +
-      (if (m.speedLimitKb > 0) " · limit ${limitLabel(m.speedLimitKb)}" else "") + (if (m.wifiOnly) " · Wi-Fi only" else "") + (if (m.scheduleAt > 0) " · scheduled" else "")
+      (if (m.speedLimitKb > 0) " · limit ${limitLabel(m.speedLimitKb)}" else "") + (if (m.wifiOnly) " · Wi-Fi only" else "") + (if (NetProxy.enabled(this)) " · proxy on" else "") + (if (m.scheduleAt > 0) " · scheduled" else "")
   }
   private fun rebuild(ts: List<DlTask>) {
     list.removeAllViews(); rows.clear()

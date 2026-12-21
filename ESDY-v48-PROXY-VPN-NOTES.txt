@@ -1,0 +1,19 @@
+ESDY HQ Media Player v48.0 - Proxy / VPN-provider support for the Smart Browser and downloads
+
+How to use
+- Smart Browser > menu (bottom right) > "Proxy / VPN".
+- Choose SOCKS5 or HTTP, enter the server, port and (optional) username and password from your VPN provider or your own server.
+- "Save & turn on" routes all browser tabs and all ESDY downloads through that server, then opens api.ipify.org so you can see the IP the web sees.
+- "Turn off" switches back to a normal connection. "Phone VPN settings" opens Android's own VPN screen.
+- The address bar hint and the Downloads summary show "proxy on" while it is active.
+
+What it is and is not
+- It routes ESDY's browser and the download engine through a proxy server you supply. ESDY does not include any VPN servers.
+- It is not a phone-wide VPN: the video player (VLC) and other apps are not routed through it.
+- WebView needs a recent Android System WebView for proxy support; the app tells you if it is missing.
+- Proxy credentials are stored in the app's private storage on the phone.
+
+Files: NetProxy.kt (new), SmartBrowserActivity.kt (menu item, dialog, proxy login), DlEngine.kt (proxy-aware connections),
+DownloadActivity.kt (status), app/build.gradle (androidx.webkit 1.11.0, version 4.8.0).
+
+Not verified: no Gradle build or device test was possible here. Build with GitHub Actions and test on a phone.

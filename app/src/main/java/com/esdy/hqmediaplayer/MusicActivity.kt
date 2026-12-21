@@ -62,8 +62,8 @@ class MusicActivity : AppCompatActivity() {
       panel.playing = s.playing; panel.stopped = !s.playing && s.time < 1000; panel.counter = (s.time / 1000).toInt(); panel.shuffleOn = s.shuffle; panel.repeatMode = s.loop; panel.invalidate()
       val on = 0xFFFF6B5A.toInt()
       im(R.id.mShuf).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
-      im(R.id.mShuf2).visibility = if (cas) View.VISIBLE else View.GONE; im(R.id.mRep2).visibility = if (cas) View.VISIBLE else View.GONE; im(R.id.mShuf2).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep2).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep2).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
-      t(R.id.mAb).setTextColor(if (s.abA >= 0) on else -1); t(R.id.mSpd).text = "${s.rate}X"
+      im(R.id.mShuf2).visibility = View.GONE; im(R.id.mRep2).visibility = View.GONE; im(R.id.mShuf2).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep2).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep2).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
+      t(R.id.mAb).setTextColor(if (s.abA >= 0) on else -1); t(R.id.mSpd).text = "${s.rate}".removeSuffix(".0") + "x"
       val fav = (prefs.getStringSet("favs", emptySet()) ?: emptySet()).contains(s.uri); im(R.id.mFav).setImageResource(if (fav) R.drawable.ic_fav_on else R.drawable.ic_fav); im(R.id.mFav).setColorFilter(if (fav) on else -1)
       if (s.idx != lastIdx) { lastIdx = s.idx; deck.art = null; val u = Uri.parse(s.uri)
         ex.execute { val bmp = try { if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(u, Size(600, 600), null) else null } catch (_: Throwable) { null }; runOnUiThread { deck.art = bmp; if (bmp != null && prefs.getInt("mbg", 0) == 1) applyMusicBg(android.graphics.Bitmap.createScaledBitmap(bmp, 1, 1, true).getPixel(0, 0)) } } }

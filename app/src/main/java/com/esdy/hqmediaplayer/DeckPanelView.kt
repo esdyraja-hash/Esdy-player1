@@ -54,8 +54,8 @@ class DeckPanelView(c: Context) : View(c) {
     text(cv, "TAPE COUNTER", win.centerX(), win.bottom + dp(13f), 8f, 0xFFE3E5E8.toInt())
     // ---- lamps
     val cx = w / 2 + dp(4f); val ly = dp(32f)
-    lamp(cv, cx - dp(44f), ly, playing, 0xFF35E06F.toInt(), 0xFF1C3A25.toInt()); lamp(cv, cx, ly, !playing && !stopped, 0xFFFFB300.toInt(), 0xFF3F3010.toInt()); lamp(cv, cx + dp(44f), ly, false, 0xFFFF3B30.toInt(), 0xFF4A1414.toInt())
-    text(cv, "PLAY", cx - dp(44f), ly + dp(19f), 7.5f, 0xFFE3E5E8.toInt()); text(cv, "PAUSE", cx, ly + dp(19f), 7.5f, 0xFFE3E5E8.toInt()); text(cv, "REC", cx + dp(44f), ly + dp(19f), 7.5f, 0xFFE3E5E8.toInt())
+    lamp(cv, cx - dp(44f), ly, playing, 0xFF35E06F.toInt(), 0xFF1C3A25.toInt()); lamp(cv, cx, ly, !playing && !stopped, 0xFFFFB300.toInt(), 0xFF3F3010.toInt())
+    text(cv, "PLAY", cx - dp(44f), ly + dp(19f), 7.5f, 0xFFE3E5E8.toInt()); text(cv, "PAUSE", cx, ly + dp(19f), 7.5f, 0xFFE3E5E8.toInt())
     // ---- shuffle and repeat push buttons
     pillShuf.set(cx - dp(66f), dp(62f), cx - dp(3f), dp(82f)); pillRep.set(cx + dp(3f), dp(62f), cx + dp(66f), dp(82f))
     for ((r, on, label) in listOf(Triple(pillShuf, shuffleOn, "SHUFFLE"), Triple(pillRep, repeatMode > 0, if (repeatMode == 1) "REPEAT 1" else if (repeatMode == 2) "REPEAT ALL" else "REPEAT"))) {

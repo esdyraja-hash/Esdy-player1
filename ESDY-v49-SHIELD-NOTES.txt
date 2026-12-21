@@ -1,0 +1,22 @@
+ESDY HQ Media Player v49.0 - ESDY Shield (phone-wide ad / tracker blocker) + browser ad blocker
+
+ESDY Shield (Home > Shield)
+- One big button. Tap once, approve Android's one-time VPN prompt, and it blocks ad, pop-up, tracker and malware domains for EVERY app on the phone.
+- How: a local VPN that carries only DNS lookups. Blocked domains get an empty answer; all other lookups go to your chosen DNS provider
+  (Cloudflare, Google, Quad9, AdGuard), encrypted with DNS-over-HTTPS by default (falls back to normal DNS if DoH is unreachable).
+  All other traffic keeps using your normal connection, so speed is unaffected.
+- Live counter of blocked lookups; "Update filter lists" adds the public StevenBlack list (~80,000 domains) to the built-in list.
+- For always-on protection: Android Settings > VPN > ESDY Shield > Always-on VPN.
+
+Smart Browser ad blocker
+- Blocks requests to ad / tracker domains inside the browser (same filter list) and hides common ad boxes. Toggle in the browser menu.
+
+What it does NOT do (so there are no surprises)
+- It does not hide your IP address or change your country: that needs a VPN server. ESDY has none. Use Smart Browser > Proxy / VPN with your
+  provider's SOCKS5/HTTP proxy for the browser and downloads, or your VPN provider's own app for the whole phone.
+- DNS blocking cannot remove ads that are served from the same domain as the content (for example YouTube video ads).
+- If Android's "Private DNS" is set to a fixed hostname, it can bypass the Shield; set it to Off or Automatic.
+- Only one VPN can run at a time on Android: turning the Shield on turns another VPN app off, and vice versa.
+
+Files: Shield.kt, ShieldService.kt, ShieldActivity.kt, res/raw/adhosts.txt (new); SmartBrowserActivity.kt, HomeActivity.kt, AndroidManifest.xml.
+Not verified: no Gradle build or device test was possible here. Build with GitHub Actions and test on a phone.

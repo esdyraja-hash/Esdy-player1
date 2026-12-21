@@ -107,6 +107,8 @@ class SmartBrowserActivity : AppCompatActivity() {
     frame.addView(fsHost, FrameLayout.LayoutParams(-1, -1))
     setContentView(frame)
 
+    NetProxy.apply(this); refreshProxyHint()
+    Thread { Shield.ensureLoaded(applicationContext) }.start()
     val start = urlFrom(intent)
     openTab(if (start.isNotBlank()) start else HOME)
   }
@@ -161,7 +163,7 @@ class SmartBrowserActivity : AppCompatActivity() {
 
   // ---------- menu
   private fun showMenu() {
-    val items = arrayOf("New tab", "Share page", "Copy link", "Open in another browser", if (desktop) "✓ Desktop site" else "Desktop site", "Downloads", "Clear browsing data")
+    val items = arrayOf("New tab", "Share page", "Copy link", "Open in another browser", if (desktop) "✓ Desktop site" else "Desktop site", "Downloads", "Clear browsing data", "Proxy / VPN: " + NetProxy.label(this), "Ad blocker: " + (if (Shield.browserBlock(this)) "On" else "Off"), "ESDY Shield (whole phone)", "ESDY VPN (WireGuard)")
     AlertDialog.Builder(this).setItems(items) { _, i ->
       val u = cur?.web?.url
       when (i) {
@@ -176,10 +178,46 @@ class SmartBrowserActivity : AppCompatActivity() {
             CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData()
             tabs.forEach { it.web.clearCache(true); it.web.clearHistory() }; updateNav(); toast("Browsing data cleared")
           }.setNegativeButton("Cancel", null).show()
+        7 -> proxyDialog()
+        8 -> { Shield.setBrowserBlock(this, !Shield.browserBlock(this)); toast("Ad blocker " + (if (Shield.browserBlock(this)) "on" else "off")); cur?.web?.reload() }
+        9 -> startActivity(Intent(this, ShieldActivity::class.java))
+        10 -> startActivity(Intent(this, VpnActivity::class.java))
         else -> {}
       }
     }.show()
   }
+
+  // ---------- proxy / VPN-provider server
+  private fun refreshProxyHint() { address.hint = if (NetProxy.enabled(this)) "Search or enter address · proxy on" else "Search or enter address" }
+  private fun proxyDialog() {
+    val c = this
+    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+    col.addView(TextView(this).apply {
+      textSize = 12f; setTextColor(T.sub(c)); setPadding(0, 0, 0, dp(8))
+      text = "Sends this browser and ESDY downloads through a SOCKS5 or HTTP proxy server that you provide (from your VPN provider or your own server). " +
+        "It is not a phone-wide VPN, and the video player is not routed through it.\n\nStatus: " + NetProxy.label(c)
+    })
+    val type = Spinner(this).apply { adapter = ArrayAdapter(c, android.R.layout.simple_spinner_dropdown_item, arrayOf("SOCKS5", "HTTP")); setSelection(if (NetProxy.type(c) == "HTTP") 1 else 0) }
+    val host = EditText(this).apply { hint = "Server, e.g. proxy.example.com"; setText(NetProxy.host(c)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI; maxLines = 1 }
+    val port = EditText(this).apply { hint = "Port, e.g. 1080"; if (NetProxy.port(c) > 0) setText(NetProxy.port(c).toString()); inputType = InputType.TYPE_CLASS_NUMBER; maxLines = 1 }
+    val user = EditText(this).apply { hint = "Username (optional)"; setText(NetProxy.user(c)); maxLines = 1 }
+    val pass = EditText(this).apply { hint = "Password (optional)"; setText(NetProxy.pass(c)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; maxLines = 1 }
+    for (v in listOf<View>(type, host, port, user, pass)) col.addView(v)
+    AlertDialog.Builder(this).setTitle("Proxy / VPN").setView(ScrollView(this).apply { addView(col) })
+      .setPositiveButton("Save & turn on") { _, _ ->
+        val pn = port.text.toString().trim().toIntOrNull() ?: 0
+        if (host.text.toString().isBlank() || pn !in 1..65535) { toast("Enter a server and a port from 1 to 65535"); return@setPositiveButton }
+        NetProxy.save(c, type.selectedItem.toString(), host.text.toString(), pn, user.text.toString(), pass.text.toString(), true)
+        NetProxy.apply(c) { ok ->
+          refreshProxyHint()
+          if (ok) { toast("Proxy on · checking your IP"); openTab("https://api.ipify.org") } else toast("This phone's WebView can't use a proxy. Update Android System WebView.")
+        }
+      }
+      .setNeutralButton("Turn off") { _, _ -> NetProxy.setEnabled(c, false); NetProxy.apply(c) { refreshProxyHint(); toast("Proxy off"); cur?.web?.reload() } }
+      .setNegativeButton("Phone VPN settings") { _, _ -> try { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { toast("Couldn't open VPN settings") } }
+      .show()
+  }
+
 
   // ---------- navigation
   private fun navigate() {
@@ -293,7 +331,16 @@ class SmartBrowserActivity : AppCompatActivity() {
       t.media.clear()
       if (t === cur) { if (!address.hasFocus()) address.setText(url ?: ""); updateChip(); updateNav() }
     }
+    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+      val r = request ?: return null
+      if (!r.isForMainFrame && Shield.browserBlock(this@SmartBrowserActivity) && Shield.isBlocked(r.url.host)) {
+        Shield.blocked.incrementAndGet()
+        return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+      }
+      return null
+    }
     override fun onPageFinished(view: WebView?, url: String?) {
+      if (Shield.browserBlock(this@SmartBrowserActivity)) view?.evaluateJavascript(HIDE_ADS_JS, null)
       val t = tabOf(view) ?: return
       if (t === cur) updateNav()
       // Only URLs the page itself requested; nothing is decrypted or extracted.
@@ -334,6 +381,11 @@ class SmartBrowserActivity : AppCompatActivity() {
       val u = TextUtils.htmlEncode(url); val msg = TextUtils.htmlEncode(error?.description?.toString() ?: "The page failed to load")
       view.loadDataWithBaseURL(url, "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:sans-serif;padding:32px;color-scheme:light dark}</style></head>" +
         "<body><h2>Can't open this page</h2><p>$msg</p><p style='word-break:break-all;opacity:.7'>$u</p><p><a href='$u'>Try again</a></p></body></html>", "text/html", "utf-8", url)
+    }
+    // Answers the proxy's own username/password request (the host reported is the proxy server).
+    override fun onReceivedHttpAuthRequest(view: WebView?, handler: HttpAuthHandler?, host: String?, realm: String?) {
+      val c = this@SmartBrowserActivity
+      if (handler != null && NetProxy.enabled(c) && host == NetProxy.host(c) && NetProxy.user(c).isNotBlank()) handler.proceed(NetProxy.user(c), NetProxy.pass(c)) else handler?.cancel()
     }
     override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: android.net.http.SslError?) {
       handler?.cancel(); toast("Blocked: this site's security certificate isn't valid")
@@ -438,6 +490,7 @@ class SmartBrowserActivity : AppCompatActivity() {
         scan(document); return JSON.stringify(out);
       })();
     """
+    private const val HIDE_ADS_JS = "(function(){try{var s=document.createElement('style');s.textContent='ins.adsbygoogle,.adsbygoogle,iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"],[id^=\"google_ads\"],[id^=\"div-gpt-ad\"]{display:none!important}';document.head.appendChild(s)}catch(e){}})()"
     private const val HOME = "https://www.google.com"
     private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
   }

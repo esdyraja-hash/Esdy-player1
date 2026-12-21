@@ -49,10 +49,10 @@ class HomeActivity : AppCompatActivity() {
     miniPlay.setOnClickListener { MusicService.instance?.toggle() }; mini.setOnClickListener { startActivity(Intent(this, MusicActivity::class.java)) }; findViewById<View>(R.id.miniNext).setOnClickListener { MusicService.instance?.let { it.next() } }
     findViewById<View>(R.id.miniQ).setOnClickListener { val s = MusicService.instance ?: return@setOnClickListener
       AlertDialog.Builder(this).setTitle("Playing queue").setItems(s.names.toTypedArray()) { _, i -> s.jump(i) }.show() }
-    chip(R.drawable.ic_music, "Music") { tab = 1; folder = null; render() }; chip(R.drawable.ic_folder, "Browse") { ownNav = true; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
+    chip(R.drawable.ic_music, "Songs") { tab = 1; folder = null; render() }; chip(R.drawable.ic_folder, "Browse") { ownNav = true; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1) }
     chip(R.drawable.ic_globe, "Network") { val et = EditText(this); et.hint = "https://…/video.mkv"
       AlertDialog.Builder(this).setTitle("Play network stream").setView(et).setPositiveButton("Play") { _, _ -> openUrl(et.text.toString().trim()) }.show() }
-    chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Downloads") { startActivity(Intent(this, DownloadActivity::class.java)) }; chip(R.drawable.ic_globe, "Smart Browser") { startActivity(Intent(this, SmartBrowserActivity::class.java)) }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
+    chip(R.drawable.ic_play, "Resume") { fab.performClick() }; chip(R.drawable.ic_history, "Recent") { recentDlg() }; chip(R.drawable.ic_lan, "LAN") { startActivity(Intent(this, NetworkActivity::class.java)) }; chip(R.drawable.ic_lock, "Shield") { startActivity(Intent(this, ShieldActivity::class.java)) }; chip(R.drawable.ic_cloud, "VPN") { startActivity(Intent(this, VpnActivity::class.java)) }; chip(R.drawable.ic_tv, "TV") { startActivity(Intent(this, IptvActivity::class.java)) }; chip(R.drawable.ic_download, "Downloads") { startActivity(Intent(this, DownloadActivity::class.java)) }; chip(R.drawable.ic_globe, "Smart Browser") { startActivity(Intent(this, SmartBrowserActivity::class.java)) }; chip(R.drawable.ic_cloud, "Torrent") { torrentDlg() }
     gate { start() }; maybeWelcome(); showCrash()
   }
   private fun gate(f: () -> Unit) { if (!Pin.isSet(prefs) || unlocked) { f(); return }
@@ -133,6 +133,7 @@ class HomeActivity : AppCompatActivity() {
   }
   private fun tickMini() { val s = MusicService.instance
     mini.visibility = if (s != null && s.hasMedia) View.VISIBLE else View.GONE
+    findViewById<ProgressBar>(R.id.miniProg).apply { visibility = mini.visibility; if (s != null && s.length > 0) progress = (s.time * 1000 / s.length).toInt() }
     if (s != null && s.hasMedia) { miniTitle.text = s.title; miniPlay.setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play) }
     h.postDelayed({ tickMini() }, 500) }
 
@@ -141,7 +142,7 @@ class HomeActivity : AppCompatActivity() {
     try { contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE, MediaStore.Video.Media.BUCKET_DISPLAY_NAME), null, null, "${MediaStore.Video.Media.DATE_ADDED} DESC")?.use { c ->
       while (c.moveToNext()) videos.add(V(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), c.getString(1) ?: "video", c.getLong(2), c.getLong(3), c.getString(4) ?: "Internal storage")) } } catch (_: Exception) {}
     try { contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DATE_ADDED), "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE")?.use { c ->
-      while (c.moveToNext()) songs.add(V(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), c.getString(1) ?: "song", c.getLong(2), c.getLong(3), "", c.getString(4) ?: "", c.getLong(5))) } } catch (_: Exception) {}
+      while (c.moveToNext()) songs.add(V(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), Clean.text(c.getString(1) ?: "song"), c.getLong(2), c.getLong(3), "", Clean.text(c.getString(4) ?: ""), c.getLong(5))) } } catch (_: Exception) {}
     val hid = MediaOps.hidden(this); if (hid.isNotEmpty()) { videos.removeAll { it.uri.toString() in hid }; songs.removeAll { it.uri.toString() in hid } }
     render()
   }
@@ -167,9 +168,11 @@ class HomeActivity : AppCompatActivity() {
       row.addView(c, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) }) }
     tile(R.drawable.ic_fav_on, "Favourites", "$favCount songs") { favAct() }
     tile(R.drawable.ic_queue, "Playlists", "$plCount playlists") { playlistsDlg() }
-    tile(R.drawable.ic_sort, "Sort", listOf("A–Z", "Artist", "Recent")[sortI]) { sortI = (sortI + 1) % 3; prefs.edit().putInt("msort", sortI).apply(); render() }
     root.addView(row)
-    root.addView(TextView(me).apply { text = "All songs"; textSize = 13f; setTextColor(T.sub(me)); setPadding(dp(6), dp(10), 0, dp(4)) })
+    root.addView(LinearLayout(me).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(8), dp(2), dp(2))
+      addView(TextView(me).apply { text = "All songs"; textSize = 13f; setTextColor(T.sub(me)) }, LinearLayout.LayoutParams(0, -2, 1f))
+      addView(TextView(me).apply { text = "Sort: " + listOf("A–Z", "Artist", "Recent")[sortI] + " ▾"; textSize = 13f; setTextColor(acc); setPadding(dp(12), dp(8), dp(12), dp(8))
+        setOnClickListener { sortI = (sortI + 1) % 3; prefs.edit().putInt("msort", sortI).apply(); render() } }) })
     return root }
   private fun themeKey() = "${T.mode(this)}-${prefs.getInt("accent", 0)}-${prefs.getBoolean("cards", true)}-${prefs.getInt("bgstyle", 0)}"
   private fun applyTheme() { appliedKey = themeKey(); findViewById<View>(R.id.root).background = T.bgDrawable(this); for (id in intArrayOf(R.id.bAll, R.id.bSearch)) findViewById<ImageView>(id).setColorFilter(T.text(this)); title.setTextColor(T.text(this)); findViewById<View>(R.id.nav).setBackgroundColor(T.nav(this))

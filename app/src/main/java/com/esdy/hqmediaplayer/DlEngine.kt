@@ -136,6 +136,7 @@ class DlManager private constructor(val app: Context) {
 
   init {
     Throttle.bps = speedLimitKb * 1024L
+    NetProxy.installAuth(app)
     try {
       if (file.exists()) {
         val a = JSONArray(file.readText())
@@ -338,7 +339,9 @@ class DlManager private constructor(val app: Context) {
     val origin = URL(t.url); var cur = t.url; var hops = 0
     while (true) {
       val u = URL(cur)
-      val c = URL(u.protocol, u.host, u.port, u.file).openConnection() as HttpURLConnection
+      val target = URL(u.protocol, u.host, u.port, u.file)
+      val px = NetProxy.javaProxy(app)
+      val c = (if (px != null) target.openConnection(px) else target.openConnection()) as HttpURLConnection
       c.instanceFollowRedirects = false; c.connectTimeout = 15000; c.readTimeout = 25000
       c.setRequestProperty("User-Agent", t.ua.ifBlank { DEFAULT_UA })
       c.setRequestProperty("Accept-Encoding", "identity")

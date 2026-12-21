@@ -1,0 +1,19 @@
+ESDY HQ Media Player v50.0 - ESDY VPN (one-tap WireGuard for the whole phone)
+
+How it works (Home > VPN, or Smart Browser menu > ESDY VPN)
+- Import a WireGuard config ONCE: pick the .conf file, or paste its text. ESDY checks it with the official WireGuard parser and stores it privately.
+- After that, the big button connects the whole phone with one tap and disconnects with another. Android asks for VPN permission the first time only.
+- Shows the server and live download/upload while connected.
+- Uses the official WireGuard tunnel library (com.wireguard.android:tunnel), so the tunnel is the real WireGuard protocol.
+
+Important
+- ESDY does not provide VPN servers. You need a WireGuard config from your own server (PiVPN, wg-easy, ...) or from a VPN provider that offers WireGuard files.
+  With a config pointing at a server in another country, your IP address and location are that server's.
+- Android runs one VPN at a time: turning the VPN on turns the Shield off, and the reverse.
+- The config holds a private key; it is stored only in the app's private storage. "Remove saved config" deletes it.
+- wg-quick-only lines (PostUp, PreUp, Table ...) are not supported by the library; if a config is rejected the message explains why.
+- Always-on VPN from Android settings is not wired up in this version.
+
+Build changes: app/build.gradle adds com.wireguard.android:tunnel:1.0.20230706 and core library desugaring (required by that library); version 5.0.0.
+Files: Wg.kt, VpnActivity.kt (new); HomeActivity.kt, SmartBrowserActivity.kt, AndroidManifest.xml, app/build.gradle.
+Not verified: no Gradle build or device test was possible here. Build with GitHub Actions and test on a phone.

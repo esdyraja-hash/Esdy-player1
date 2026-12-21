@@ -1,0 +1,15 @@
+ESDY HQ Media Player v51.0 - Music screens polish
+
+Now Playing
+- A<->B and speed buttons no longer wrap onto several lines (single line, smaller text; speed shows "1x", "1.25x").
+- Duplicate shuffle / repeat icons under the cassette deck are gone (the deck has its own buttons).
+- The REC lamp and label (not a feature) are removed from the deck.
+- The time + seek bar moved up under the cassette, with a larger bar.
+
+Music library
+- Song titles and artists are cleaned for display: download-site tags such as "- oruTamilsong.com" or "- MassTamilan" are hidden. Files are not renamed.
+- Sort moved from a tile to the "All songs" header (tap "Sort: A-Z" to cycle A-Z / Artist / Recent).
+- Bottom tab "Local" with a Home icon is now "Videos" with a TV icon; the shortcut "Music" chip is now "Songs".
+- The mini player has a thin progress line.
+
+Not verified: no Gradle build or device test was possible here. Build with GitHub Actions and test on a phone.
