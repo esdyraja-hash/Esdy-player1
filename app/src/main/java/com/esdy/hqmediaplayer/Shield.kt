@@ -1,6 +1,8 @@
 package com.esdy.hqmediaplayer
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.io.File
@@ -26,6 +28,16 @@ object Shield {
   fun browserBlock(c: Context): Boolean = p(c).getBoolean("browser", true)
   fun setBrowserBlock(c: Context, v: Boolean) { p(c).edit().putBoolean("browser", v).apply() }
   fun size(): Int = set.size
+
+  /** The hostname if Android's Private DNS is in "hostname" (strict) mode, otherwise null. In that mode Android cuts the internet while the Shield runs. */
+  fun strictPrivateDnsName(c: Context): String? {
+    if (Build.VERSION.SDK_INT < 28) return null
+    return try {
+      val cm = c.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+      val net = cm.activeNetwork ?: return null
+      cm.getLinkProperties(net)?.privateDnsServerName?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) { null }
+  }
 
   @Synchronized fun ensureLoaded(c: Context) { if (!loaded) reload(c.applicationContext) }
 

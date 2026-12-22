@@ -33,12 +33,12 @@ object Wg {
     return try { Config.parse(ByteArrayInputStream(t.toByteArray())); file(c).writeText(t + "\n"); null } catch (e: Exception) { e.message ?: "Not a valid WireGuard config" }
   }
 
-  fun isUp(c: Context): Boolean = try { backend(c).getState(tunnel) == Tunnel.State.UP } catch (_: Exception) { false }
+  fun isUp(c: Context): Boolean { if (!hasConfig(c)) return false; return try { backend(c).getState(tunnel) == Tunnel.State.UP } catch (_: Throwable) { false } }
 
   fun traffic(c: Context): String = try {
     val s = backend(c).getStatistics(tunnel)
     "↓ " + Formatter.formatShortFileSize(c, s.totalRx()) + "    ↑ " + Formatter.formatShortFileSize(c, s.totalTx())
-  } catch (_: Exception) { "" }
+  } catch (_: Throwable) { "" }
 
   /** Brings the tunnel up on a background thread. [done] runs on the main thread with an error message, or null on success. */
   fun connect(c: Context, done: (String?) -> Unit) = switchTo(c, true, done)
@@ -51,7 +51,7 @@ object Wg {
       try {
         if (up) backend(app).setState(tunnel, Tunnel.State.UP, Config.parse(ByteArrayInputStream(configText(app).toByteArray())))
         else backend(app).setState(tunnel, Tunnel.State.DOWN, null)
-      } catch (e: Exception) { err = e.message ?: e.javaClass.simpleName }
+      } catch (e: Throwable) { err = e.message ?: e.javaClass.simpleName }
       val msg = err
       Handler(Looper.getMainLooper()).post { done(msg) }
     }.start()

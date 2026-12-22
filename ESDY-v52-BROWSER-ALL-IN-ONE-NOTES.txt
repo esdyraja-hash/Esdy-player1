@@ -1,0 +1,19 @@
+ESDY HQ Media Player v52.0 - Smart Browser: everything inside the browser + bug fixes
+
+New inside the browser (Menu, bottom right)
+- ESDY Shield (all apps): On/Off - one tap, same Private DNS check as the Shield screen.
+- ESDY VPN: Connected/Off/Add a config - one tap connect / disconnect (opens the VPN screen if no config is saved yet).
+- Ad blocker: On/Off.   Proxy server: status and settings (renamed from "Proxy / VPN" to avoid confusion with the real VPN).
+- The address bar hint shows what is active, e.g. "Search or enter address · VPN + Shield on".
+- Bookmarks (add, open, open in new tab, delete), History (last 150 pages, clear), Find in page (match count, next / previous).
+
+Bugs fixed
+- A page whose process crashed or was killed (out of memory) used to close the whole app; the tab now reloads instead.
+- Sites with an invalid HTTPS certificate left a blank page; now a clear "Connection not secure" page.
+- Cookies / logins are saved when you leave the browser, so they survive Android killing the app.
+- Reading the VPN status can no longer crash the browser on a phone where WireGuard's native library can't load.
+- Back button closes the find bar first.
+- Clear browsing data now also clears history (bookmarks are kept).
+- Includes the v51.1 Shield fix: it asks you to turn off a fixed-hostname Private DNS before starting.
+
+Not verified: no Gradle build or device test was possible here. Build with GitHub Actions and test on a phone.

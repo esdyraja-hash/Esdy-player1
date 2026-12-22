@@ -15,7 +15,7 @@ What it does NOT do (so there are no surprises)
 - It does not hide your IP address or change your country: that needs a VPN server. ESDY has none. Use Smart Browser > Proxy / VPN with your
   provider's SOCKS5/HTTP proxy for the browser and downloads, or your VPN provider's own app for the whole phone.
 - DNS blocking cannot remove ads that are served from the same domain as the content (for example YouTube video ads).
-- If Android's "Private DNS" is set to a fixed hostname, it can bypass the Shield; set it to Off or Automatic.
+- If Android's "Private DNS" is set to a fixed hostname, Android cuts the internet while the Shield runs. v51.1: the Shield now checks for this and asks you to set Private DNS to Off or Automatic first.
 - Only one VPN can run at a time on Android: turning the Shield on turns another VPN app off, and vice versa.
 
 Files: Shield.kt, ShieldService.kt, ShieldActivity.kt, res/raw/adhosts.txt (new); SmartBrowserActivity.kt, HomeActivity.kt, AndroidManifest.xml.

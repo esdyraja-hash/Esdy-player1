@@ -4,9 +4,12 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.provider.Settings
 import android.os.Looper
 import android.view.Gravity
 import android.widget.*
@@ -72,9 +75,29 @@ class ShieldActivity : AppCompatActivity() {
 
   private fun toggle() {
     if (Shield.running) { startService(Intent(this, ShieldService::class.java).setAction(ShieldService.ACTION_STOP)); big.text = "Turning off…"; return }
+    val pd = Shield.strictPrivateDnsName(this)
+    if (pd != null) {
+      big.text = "OFF\nTap to turn on"
+      AlertDialog.Builder(this).setTitle("Private DNS is blocking the Shield")
+        .setMessage("Your phone's Private DNS is set to \"$pd\". With that setting Android cuts the internet as soon as a DNS-filter VPN starts.\n\n" +
+          "Set Private DNS to Off or Automatic first (Settings ▸ Connection & sharing ▸ Private DNS), then tap the button again.")
+        .setPositiveButton("Open settings") { _, _ -> try { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) } catch (_: Exception) { toast("Open Settings ▸ Connection & sharing ▸ Private DNS") } }
+        .setNegativeButton("Cancel", null).show()
+      return
+    }
     val i = VpnService.prepare(this)
     if (i != null) consent.launch(i) else begin()
     big.text = "Starting…"
+  }
+
+  /** The hostname if Android's Private DNS is in "hostname" (strict) mode, otherwise null. */
+  private fun strictPrivateDnsName(): String? {
+    if (Build.VERSION.SDK_INT < 28) return null
+    return try {
+      val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+      val net = cm.activeNetwork ?: return null
+      cm.getLinkProperties(net)?.privateDnsServerName?.takeIf { it.isNotBlank() }
+    } catch (_: Exception) { null }
   }
 
   private fun chooseProvider() {

@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.net.VpnService
 import android.os.Bundle
 import android.os.Message
 import android.text.InputType
@@ -46,6 +47,15 @@ class SmartBrowserActivity : AppCompatActivity() {
   private lateinit var fwdB: TextView
   private lateinit var tabsB: TextView
   private lateinit var fsHost: FrameLayout
+  private lateinit var findBar: LinearLayout
+  private lateinit var findField: EditText
+  private lateinit var findCount: TextView
+  private var afterConsent: (() -> Unit)? = null
+  private val bprefs by lazy { getSharedPreferences("esdy_browser", MODE_PRIVATE) }
+  private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+    val f = afterConsent; afterConsent = null
+    if (r.resultCode == RESULT_OK) f?.invoke() else toast("Android needs your OK to start a VPN")
+  }
   private var customView: View? = null
   private var customCb: WebChromeClient.CustomViewCallback? = null
   private var desktop = false
@@ -92,6 +102,28 @@ class SmartBrowserActivity : AppCompatActivity() {
       visibility = View.GONE; setOnClickListener { showMedia() }
     }
     holder.addView(chip, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(14)) })
+    findField = EditText(this).apply {
+      hint = "Find in page"; textSize = 14f; maxLines = 1; inputType = InputType.TYPE_CLASS_TEXT; imeOptions = EditorInfo.IME_ACTION_SEARCH
+      setTextColor(T.text(c)); setHintTextColor(T.sub(c)); setBackgroundColor(Color.TRANSPARENT); setPadding(dp(14), 0, dp(8), 0)
+      addTextChangedListener(object : android.text.TextWatcher {
+        override fun afterTextChanged(s: android.text.Editable?) {
+          val q = s?.toString() ?: ""
+          if (q.isEmpty()) { cur?.web?.clearMatches(); findCount.text = "" } else cur?.web?.findAllAsync(q)
+        }
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+      })
+      setOnEditorActionListener { _, _, _ -> cur?.web?.findNext(true); true }
+    }
+    findCount = TextView(this).apply { textSize = 12f; setTextColor(T.sub(c)); setPadding(dp(6), 0, dp(6), 0) }
+    findBar = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE; elevation = dp(8).toFloat(); setBackgroundColor(T.nav(c))
+      addView(findField, LinearLayout.LayoutParams(0, -1, 1f)); addView(findCount)
+      addView(tb("▲", 16f) { cur?.web?.findNext(false) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+      addView(tb("▼", 16f) { cur?.web?.findNext(true) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+      addView(tb("✕", 16f) { closeFind() }, LinearLayout.LayoutParams(dp(40), dp(40)))
+    }
+    holder.addView(findBar, FrameLayout.LayoutParams(-1, dp(46), Gravity.TOP))
     root.addView(holder, LinearLayout.LayoutParams(-1, 0, 1f))
 
     // ---- bottom bar: back, forward, home, tabs, menu
@@ -107,7 +139,7 @@ class SmartBrowserActivity : AppCompatActivity() {
     frame.addView(fsHost, FrameLayout.LayoutParams(-1, -1))
     setContentView(frame)
 
-    NetProxy.apply(this); refreshProxyHint()
+    NetProxy.apply(this); refreshStatusHint()
     Thread { Shield.ensureLoaded(applicationContext) }.start()
     val start = urlFrom(intent)
     openTab(if (start.isNotBlank()) start else HOME)
@@ -163,32 +195,108 @@ class SmartBrowserActivity : AppCompatActivity() {
 
   // ---------- menu
   private fun showMenu() {
-    val items = arrayOf("New tab", "Share page", "Copy link", "Open in another browser", if (desktop) "✓ Desktop site" else "Desktop site", "Downloads", "Clear browsing data", "Proxy / VPN: " + NetProxy.label(this), "Ad blocker: " + (if (Shield.browserBlock(this)) "On" else "Off"), "ESDY Shield (whole phone)", "ESDY VPN (WireGuard)")
-    AlertDialog.Builder(this).setItems(items) { _, i ->
-      val u = cur?.web?.url
+    val acts = ArrayList<Pair<String, () -> Unit>>()
+    fun act(label: String, f: () -> Unit) { acts.add(label to f) }
+    val u = cur?.web?.url
+    act("New tab") { openTab(HOME); address.requestFocus() }
+    act("Bookmarks") { bookmarksDialog() }
+    act("Add bookmark") { addBookmark() }
+    act("History") { historyDialog() }
+    act("Find in page") { openFind() }
+    act("Share page") { if (u != null) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u), "Share page")) }
+    act("Copy link") { if (u != null) { (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("link", u)); toast("Link copied") } }
+    act("Open in another browser") { if (u != null) { try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(u)), "Open with")) } catch (_: Exception) { toast("No other browser found") } } }
+    act(if (desktop) "✓ Desktop site" else "Desktop site") { desktop = !desktop; tabs.forEach { it.web.settings.userAgentString = if (desktop) DESKTOP_UA else null }; cur?.web?.reload() }
+    act("Downloads") { startActivity(Intent(this, DownloadActivity::class.java)) }
+    act("Ad blocker: " + (if (Shield.browserBlock(this)) "On" else "Off")) { Shield.setBrowserBlock(this, !Shield.browserBlock(this)); toast("Ad blocker " + (if (Shield.browserBlock(this)) "on" else "off")); cur?.web?.reload() }
+    act("ESDY Shield (all apps): " + (if (Shield.running) "On" else "Off")) { toggleShield() }
+    act("ESDY VPN: " + (if (Wg.isUp(this)) "Connected" else if (Wg.hasConfig(this)) "Off" else "Add a config")) { toggleVpn() }
+    act("Proxy server: " + NetProxy.label(this)) { proxyDialog() }
+    act("Clear browsing data") {
+      AlertDialog.Builder(this).setTitle("Clear browsing data?").setMessage("Removes cookies, site data, cache and history for all tabs. Bookmarks are kept.")
+        .setPositiveButton("Clear") { _, _ ->
+          CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData(); bprefs.edit().remove("hist").apply()
+          tabs.forEach { it.web.clearCache(true); it.web.clearHistory() }; updateNav(); toast("Browsing data cleared")
+        }.setNegativeButton("Cancel", null).show()
+    }
+    AlertDialog.Builder(this).setItems(acts.map { it.first }.toTypedArray()) { _, i -> acts[i].second() }.show()
+  }
+
+  // ---------- Shield and VPN controls inside the browser
+  private fun withVpnPermission(go: () -> Unit) {
+    val i = VpnService.prepare(this)
+    if (i != null) { afterConsent = go; vpnConsent.launch(i) } else go()
+  }
+  private fun toggleShield() {
+    if (Shield.running) { startService(Intent(this, ShieldService::class.java).setAction(ShieldService.ACTION_STOP)); toast("Shield off"); window.decorView.postDelayed({ refreshStatusHint() }, 600); return }
+    val pd = Shield.strictPrivateDnsName(this)
+    if (pd != null) {
+      AlertDialog.Builder(this).setTitle("Private DNS is blocking the Shield")
+        .setMessage("Your phone's Private DNS is set to \"$pd\". Set it to Off or Automatic first (Settings ▸ Connection & sharing ▸ Private DNS), then try again.")
+        .setPositiveButton("Open settings") { _, _ -> try { startActivity(Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS)) } catch (_: Exception) { toast("Open Settings ▸ Connection & sharing ▸ Private DNS") } }
+        .setNegativeButton("Cancel", null).show()
+      return
+    }
+    withVpnPermission { startService(Intent(this, ShieldService::class.java)); toast("Shield on"); window.decorView.postDelayed({ refreshStatusHint() }, 600) }
+  }
+  private fun toggleVpn() {
+    if (!Wg.hasConfig(this)) { startActivity(Intent(this, VpnActivity::class.java)); return }
+    if (Wg.isUp(this)) { Wg.disconnect(this) { err -> toast(if (err == null) "VPN off" else "Couldn't disconnect: $err"); refreshStatusHint() }; return }
+    withVpnPermission { Wg.connect(this) { err -> toast(if (err == null) "VPN connected" else "Couldn't connect: $err"); refreshStatusHint(); if (err == null) cur?.web?.reload() } }
+  }
+
+  // ---------- bookmarks, history, find in page
+  private fun loadList(key: String): MutableList<Pair<String, String>> {
+    val out = ArrayList<Pair<String, String>>()
+    try { val a = org.json.JSONArray(bprefs.getString(key, "[]") ?: "[]"); for (i in 0 until a.length()) { val o = a.getJSONObject(i); out.add(o.optString("t") to o.optString("u")) } } catch (_: Exception) {}
+    return out
+  }
+  private fun saveList(key: String, l: List<Pair<String, String>>) {
+    val a = org.json.JSONArray(); l.forEach { a.put(org.json.JSONObject().put("t", it.first).put("u", it.second)) }
+    bprefs.edit().putString(key, a.toString()).apply()
+  }
+  private fun recordHistory(title: String?, url: String?) {
+    if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return
+    val l = loadList("hist"); if (l.isNotEmpty() && l[0].second == url) return
+    l.add(0, (title?.takeIf { it.isNotBlank() } ?: url) to url)
+    while (l.size > 150) l.removeAt(l.size - 1)
+    saveList("hist", l)
+  }
+  private fun addBookmark() {
+    val t = cur ?: return; val u = t.web.url
+    if (u == null || !u.startsWith("http")) { toast("Open a web page first"); return }
+    val l = loadList("bm"); if (l.any { it.second == u }) { toast("Already bookmarked"); return }
+    l.add(0, (t.title.ifBlank { u }) to u); saveList("bm", l); toast("Bookmark added")
+  }
+  private fun bookmarksDialog() {
+    val l = loadList("bm")
+    if (l.isEmpty()) { AlertDialog.Builder(this).setTitle("Bookmarks").setMessage("No bookmarks yet. Use Menu ▸ Add bookmark on any page.").setPositiveButton("OK", null).show(); return }
+    AlertDialog.Builder(this).setTitle("Bookmarks").setItems(l.map { it.first.take(60) }.toTypedArray()) { _, i -> bookmarkOptions(l[i]) }.setNegativeButton("Close", null).show()
+  }
+  private fun bookmarkOptions(b: Pair<String, String>) {
+    AlertDialog.Builder(this).setTitle(b.first.take(60)).setItems(arrayOf("Open", "Open in new tab", "Delete")) { _, i ->
       when (i) {
-        0 -> { openTab(HOME); address.requestFocus() }
-        1 -> if (u != null) startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u), "Share page"))
-        2 -> if (u != null) { (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("link", u)); toast("Link copied") }
-        3 -> if (u != null) try { startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(u)), "Open with")) } catch (_: Exception) { toast("No other browser found") }
-        4 -> { desktop = !desktop; tabs.forEach { it.web.settings.userAgentString = if (desktop) DESKTOP_UA else null }; cur?.web?.reload() }
-        5 -> startActivity(Intent(this, DownloadActivity::class.java))
-        6 -> AlertDialog.Builder(this).setTitle("Clear browsing data?").setMessage("Removes cookies, site data, cache and history for all tabs.")
-          .setPositiveButton("Clear") { _, _ ->
-            CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData()
-            tabs.forEach { it.web.clearCache(true); it.web.clearHistory() }; updateNav(); toast("Browsing data cleared")
-          }.setNegativeButton("Cancel", null).show()
-        7 -> proxyDialog()
-        8 -> { Shield.setBrowserBlock(this, !Shield.browserBlock(this)); toast("Ad blocker " + (if (Shield.browserBlock(this)) "on" else "off")); cur?.web?.reload() }
-        9 -> startActivity(Intent(this, ShieldActivity::class.java))
-        10 -> startActivity(Intent(this, VpnActivity::class.java))
-        else -> {}
+        0 -> cur?.web?.loadUrl(b.second)
+        1 -> openTab(b.second)
+        else -> { saveList("bm", loadList("bm").filter { it.second != b.second }); toast("Bookmark deleted") }
       }
     }.show()
   }
+  private fun historyDialog() {
+    val l = loadList("hist")
+    if (l.isEmpty()) { toast("No history yet"); return }
+    AlertDialog.Builder(this).setTitle("History").setItems(l.map { it.first.take(60) }.toTypedArray()) { _, i -> cur?.web?.loadUrl(l[i].second) }
+      .setNeutralButton("Clear history") { _, _ -> bprefs.edit().remove("hist").apply(); toast("History cleared") }.setNegativeButton("Close", null).show()
+  }
+  private fun openFind() { findBar.visibility = View.VISIBLE; findField.requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(findField, 0) }
+  private fun closeFind() { cur?.web?.clearMatches(); findBar.visibility = View.GONE; findField.setText(""); findCount.text = ""; hideKeyboard() }
 
   // ---------- proxy / VPN-provider server
-  private fun refreshProxyHint() { address.hint = if (NetProxy.enabled(this)) "Search or enter address · proxy on" else "Search or enter address" }
+  private fun refreshStatusHint() {
+    val on = ArrayList<String>()
+    if (Wg.isUp(this)) on.add("VPN"); if (Shield.running) on.add("Shield"); if (NetProxy.enabled(this)) on.add("proxy")
+    address.hint = if (on.isEmpty()) "Search or enter address" else "Search or enter address · " + on.joinToString(" + ") + " on"
+  }
   private fun proxyDialog() {
     val c = this
     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
@@ -203,17 +311,17 @@ class SmartBrowserActivity : AppCompatActivity() {
     val user = EditText(this).apply { hint = "Username (optional)"; setText(NetProxy.user(c)); maxLines = 1 }
     val pass = EditText(this).apply { hint = "Password (optional)"; setText(NetProxy.pass(c)); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; maxLines = 1 }
     for (v in listOf<View>(type, host, port, user, pass)) col.addView(v)
-    AlertDialog.Builder(this).setTitle("Proxy / VPN").setView(ScrollView(this).apply { addView(col) })
+    AlertDialog.Builder(this).setTitle("Proxy server").setView(ScrollView(this).apply { addView(col) })
       .setPositiveButton("Save & turn on") { _, _ ->
         val pn = port.text.toString().trim().toIntOrNull() ?: 0
         if (host.text.toString().isBlank() || pn !in 1..65535) { toast("Enter a server and a port from 1 to 65535"); return@setPositiveButton }
         NetProxy.save(c, type.selectedItem.toString(), host.text.toString(), pn, user.text.toString(), pass.text.toString(), true)
         NetProxy.apply(c) { ok ->
-          refreshProxyHint()
+          refreshStatusHint()
           if (ok) { toast("Proxy on · checking your IP"); openTab("https://api.ipify.org") } else toast("This phone's WebView can't use a proxy. Update Android System WebView.")
         }
       }
-      .setNeutralButton("Turn off") { _, _ -> NetProxy.setEnabled(c, false); NetProxy.apply(c) { refreshProxyHint(); toast("Proxy off"); cur?.web?.reload() } }
+      .setNeutralButton("Turn off") { _, _ -> NetProxy.setEnabled(c, false); NetProxy.apply(c) { refreshStatusHint(); toast("Proxy off"); cur?.web?.reload() } }
       .setNegativeButton("Phone VPN settings") { _, _ -> try { startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS)) } catch (_: Exception) { toast("Couldn't open VPN settings") } }
       .show()
   }
@@ -342,6 +450,7 @@ class SmartBrowserActivity : AppCompatActivity() {
     override fun onPageFinished(view: WebView?, url: String?) {
       if (Shield.browserBlock(this@SmartBrowserActivity)) view?.evaluateJavascript(HIDE_ADS_JS, null)
       val t = tabOf(view) ?: return
+      recordHistory(view?.title, url)
       if (t === cur) updateNav()
       // Only URLs the page itself requested; nothing is decrypted or extracted.
       val w = view ?: return
@@ -388,7 +497,19 @@ class SmartBrowserActivity : AppCompatActivity() {
       if (handler != null && NetProxy.enabled(c) && host == NetProxy.host(c) && NetProxy.user(c).isNotBlank()) handler.proceed(NetProxy.user(c), NetProxy.pass(c)) else handler?.cancel()
     }
     override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: android.net.http.SslError?) {
-      handler?.cancel(); toast("Blocked: this site's security certificate isn't valid")
+      handler?.cancel()
+      val url = error?.url ?: ""
+      view?.loadDataWithBaseURL(url, "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:sans-serif;padding:32px;color-scheme:light dark}</style></head>" +
+        "<body><h2>Connection not secure</h2><p>This site's security certificate isn't valid, so ESDY blocked it.</p><p style='word-break:break-all;opacity:.7'>" + TextUtils.htmlEncode(url) + "</p></body></html>", "text/html", "utf-8", url)
+    }
+    // A crashed or killed page process would otherwise close the whole app.
+    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+      val t = tabOf(view) ?: return true
+      val u = view?.url; val only = tabs.size == 1
+      toast("This tab ran out of memory and was reloaded")
+      closeTab(t)
+      if (u != null && u.startsWith("http")) { if (only) tabs.lastOrNull()?.web?.loadUrl(u) else openTab(u) }
+      return true
     }
   }
 
@@ -431,6 +552,7 @@ class SmartBrowserActivity : AppCompatActivity() {
     if (desktop) settings.userAgentString = DESKTOP_UA
     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
     webViewClient = client; webChromeClient = chrome
+    setFindListener { active, total, done -> if (done && this === cur?.web) findCount.text = if (total == 0) "0" else "${active + 1}/$total" }
     setDownloadListener { url, ua, cd, mime, len -> if (url != null) askDownload(url, ua, cd, mime, len) }
   }
 
@@ -438,13 +560,14 @@ class SmartBrowserActivity : AppCompatActivity() {
   override fun onBackPressed() {
     when {
       customView != null -> exitCustomView()
+      findBar.visibility == View.VISIBLE -> closeFind()
       cur?.web?.canGoBack() == true -> cur?.web?.goBack()
       tabs.size > 1 -> cur?.let { closeTab(it) }
       else -> super.onBackPressed()
     }
   }
-  override fun onPause() { cur?.web?.onPause(); super.onPause() }
-  override fun onResume() { super.onResume(); cur?.web?.onResume() }
+  override fun onPause() { cur?.web?.onPause(); CookieManager.getInstance().flush(); super.onPause() }
+  override fun onResume() { super.onResume(); cur?.web?.onResume(); refreshStatusHint() }
   override fun onDestroy() {
     exitCustomView()
     fileCb?.onReceiveValue(null); fileCb = null
