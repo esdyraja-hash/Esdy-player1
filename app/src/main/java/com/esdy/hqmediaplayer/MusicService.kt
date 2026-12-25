@@ -14,6 +14,9 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import kotlin.random.Random
+import android.widget.Toast
+import java.io.File
+import java.util.concurrent.Executors
 
 class MusicService : Service() {
   companion object {
@@ -56,7 +59,7 @@ class MusicService : Service() {
       s.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_STOP)
         .setState(st, mp.time, if (mp.isPlaying) mp.rate else 0f, SystemClock.elapsedRealtime()).build())
       s.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_ARTIST, artist).putLong(MediaMetadata.METADATA_KEY_DURATION, mp.length).build()) } catch (_: Throwable) {} }
-  override fun onCreate() { super.onCreate(); instance = this; lib = LibVLC(this, arrayListOf("--no-video")); mp = MediaPlayer(lib)
+  override fun onCreate() { super.onCreate(); instance = this; fxMode = getSharedPreferences("esdy_fx", MODE_PRIVATE).getString("mode", "off") ?: "off"; lib = LibVLC(this, arrayListOf("--no-video")); mp = MediaPlayer(lib)
     initSession(); mp.setEventListener { e -> if (e.type == MediaPlayer.Event.EndReached) h.post { onEnd() } }; h.postDelayed(abLoop, 300)
     if (Build.VERSION.SDK_INT >= 26) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(NotificationChannel(CH, "Music playback", NotificationManager.IMPORTANCE_LOW)) }
   override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
@@ -70,9 +73,14 @@ class MusicService : Service() {
     val n = notif(); if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(1, n)
     return START_NOT_STICKY
   }
-  private fun load(i: Int) { if (uris.isEmpty()) return; idx = i.coerceIn(0, uris.size - 1); try { pfd?.close() } catch (_: Exception) {}; pfd = null
-    val u = Uri.parse(uris[idx]); val m = if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u)
-    mp.media = m; m.release(); mp.play() }
+  private fun load(i: Int) { if (uris.isEmpty()) return; idx = i.coerceIn(0, uris.size - 1)
+    val cached = fxCached(uris[idx])
+    openMedia(if (cached != null) Uri.fromFile(cached) else Uri.parse(uris[idx])); mp.play()
+    if (cached == null) fxStart(idx)
+    fxPrefetch(idx + 1) }
+  private fun openMedia(u: Uri) { try { pfd?.close() } catch (_: Exception) {}; pfd = null
+    val m = if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u)
+    mp.media = m; m.release() }
   private fun onEnd() { when { loop == 1 -> load(idx); shuffle && uris.size > 1 -> load(rnd()); idx < uris.size - 1 -> load(idx + 1); loop == 2 -> load(0) }; refresh() }
   fun refresh() { (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(1, notif()) }
   fun toggle() { if (mp.isPlaying) mp.pause() else mp.play(); refresh() }
@@ -83,6 +91,48 @@ class MusicService : Service() {
   fun seekTo(ms: Long) { mp.time = ms }
   fun abTap() { if (abA < 0) abA = mp.time else if (abB < 0) abB = mp.time else { abA = -1; abB = -1 } }
   var boost = 100
+
+  // ---- Surround (5.1 / 4D / 8D / 12D / 16D): songs are converted in the background, cached, and swapped in at the same position
+  @Volatile var fxMode = "off"
+  var fx: String
+    get() = fxMode
+    set(v) { fxMode = v; getSharedPreferences("esdy_fx", MODE_PRIVATE).edit().putString("mode", v).apply() }
+  @Volatile var fxProgress = -1
+  @Volatile var fxBusy = false
+  private val fxPool = Executors.newSingleThreadExecutor()
+  private val fxJobs = HashSet<String>()
+  val fxLabel: String get() = if (fxMode == "off") "FX" else if (fxBusy && fxProgress >= 0) Fx.short(fxMode) + " " + fxProgress + "%" else Fx.short(fxMode)
+  private fun fxToast(m: String) { try { Toast.makeText(this, m, Toast.LENGTH_SHORT).show() } catch (_: Throwable) {} }
+  private fun fxCached(us: String): File? { if (fxMode == "off") return null; val f = Fx.cacheFile(this, us, fxMode); return if (f.exists() && f.length() > 1000) f else null }
+  private fun fxSwapTo(u: Uri) { val pos = mp.time; val was = mp.isPlaying; openMedia(u); mp.play()
+    h.postDelayed({ try { mp.time = pos; if (!was) mp.pause() } catch (_: Throwable) {}; refresh() }, 300) }
+  fun setFx(mode: String) { fx = mode; fxBusy = false; fxProgress = -1
+    if (uris.isEmpty()) return
+    if (mode == "off") { fxSwapTo(Uri.parse(uris[idx])); fxToast("Surround off"); return }
+    val c = fxCached(uris[idx])
+    if (c != null) { fxSwapTo(Uri.fromFile(c)); fxToast(mode + " on") } else fxStart(idx)
+    fxPrefetch(idx + 1) }
+  private fun fxPrefetch(i: Int) { if (fxMode != "off" && !shuffle && i in uris.indices) fxStart(i) }
+  private fun fxStart(i: Int) {
+    val mode = fxMode; if (mode == "off" || i !in uris.indices) return
+    val us = uris[i]; val u = Uri.parse(us)
+    if (u.scheme != "content" && u.scheme != "file") { if (i == idx) fxToast("Surround works on songs stored on this phone"); return }
+    val out = Fx.cacheFile(this, us, mode); if (out.exists()) return
+    val key = us + "|" + mode; if (!fxJobs.add(key)) return
+    if (i == idx) { fxBusy = true; fxProgress = 0; fxToast("Converting to " + mode + " in the background. The normal version plays meanwhile.") }
+    fxPool.execute {
+      var err: String? = null
+      try { Fx.convert(this, u, mode, out, { fxMode != mode || (uris.getOrNull(idx) != us && uris.getOrNull(idx + 1) != us) }) { pct -> if (uris.getOrNull(idx) == us) fxProgress = pct } }
+      catch (e: Throwable) { err = e.message ?: e.javaClass.simpleName; out.delete() }
+      h.post {
+        fxJobs.remove(key)
+        if (uris.getOrNull(idx) == us && fxMode == mode) {
+          fxBusy = false; fxProgress = -1
+          if (err == null) { fxSwapTo(Uri.fromFile(out)); fxToast(mode + " on") } else if (err != "cancelled") fxToast("Couldn't convert this song")
+        }
+      }
+    }
+  }
   /** A random song that is never the one that just played. */
   private fun rnd(): Int { if (uris.size < 2) return 0; var r = Random.nextInt(uris.size); while (r == idx) r = Random.nextInt(uris.size); return r }
   fun applyBoost(v: Int) { boost = v; try { mp.volume = v } catch (_: Throwable) {} }

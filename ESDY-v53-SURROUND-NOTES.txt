@@ -1,0 +1,34 @@
+ESDY HQ Media Player v53.0 - Surround: normal songs converted to 5.1 / 4D / 8D / 12D / 16D
+
+How to use
+- Open a song > tap "FX" (bottom row of Now Playing) > choose Off, 5.1, 4D, 8D, 12D or 16D. Use headphones.
+- The song keeps playing normally while it is converted in the background (the button shows the progress, e.g. "8D 42%"), then switches to the
+  converted version at the same position. The next song is converted ahead of time, so after the first one it is usually ready when it starts.
+- The choice is remembered: every song you play is converted automatically until you choose Off.
+
+What the modes are (the "nD" names are popular marketing names, not a standard; here they are simply stronger presets)
+- 5.1: virtual 5.1 for headphones. Front, centre and rear speakers are placed around your head. Real 5.1 files are virtualised; stereo songs get a
+  rear ambience made from the stereo difference.
+- 4D: slow circle around the head (12 s per turn) + bass lift + light room reverb.
+- 8D: the classic effect: the sound circles your head (8 s per turn) with room reverb.
+- 12D: faster (5 s), wider, quieter when "behind" you, uneven orbit, more reverb.
+- 16D: fastest (3.2 s), widest and deepest.
+How it works: the song is decoded, each ear gets its own level, tiny time delay and head-shadow filtering (so the brain hears a direction), and a reverb is added.
+
+Good to know
+- It works on songs stored on this phone (not on online streams). Original files are never changed.
+- Converted songs are stored as WAV in the app cache, about 10 MB per minute. The cache is limited to 800 MB (oldest removed first); FX dialog > "Clear converted".
+- Conversion uses CPU and battery for a few seconds to a minute per song.
+- On phone speakers the effect is weak; it is designed for headphones.
+
+Files: Fx.kt (new), MusicService.kt, MusicActivity.kt, res/layout/activity_music.xml. Version 5.3.0.
+Not verified: no Gradle build or device test was possible here. Build with GitHub Actions and test on a phone with headphones.
+
+v54.0 - Surround for videos
+- In the video player a "🎧 Surround" button appears (top right, under Download) for videos stored on this phone.
+- Pick Original audio, 5.1, 4D, 8D, 12D or 16D. The audio track of the video is converted in the background (the button shows progress, e.g. "8D 42%")
+  while the video keeps playing, then it is attached as a second audio track and selected. The video itself is never changed.
+- Video audio is stored as compact AAC (about 1.2 MB per minute) in the same cache (limit 800 MB, FX dialog > Clear converted on the music screen clears it).
+- A long movie takes several minutes to convert the first time; after that it switches instantly. Only the first audio track is converted.
+- Works for local files only (not online streams) and not for DRM-protected files.
+Files: Fx.kt (convertAac, AacSink), PlayerActivity.kt. Version 5.4.0.

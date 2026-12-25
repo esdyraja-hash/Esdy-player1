@@ -28,7 +28,7 @@ class MusicActivity : AppCompatActivity() {
     seek = findViewById(R.id.mSeek); t(R.id.mTitle).isSelected = true
     im(R.id.mClose).setOnClickListener { finish() }; im(R.id.mPlay).setOnClickListener { svc()?.toggle() }; im(R.id.mNext).setOnClickListener { svc()?.next() }; im(R.id.mPrev).setOnClickListener { svc()?.prev() }
     im(R.id.mShuf).setOnClickListener { toggleShuffle() }; im(R.id.mRep).setOnClickListener { cycleRepeat() }; im(R.id.mShuf2).setOnClickListener { toggleShuffle() }; im(R.id.mRep2).setOnClickListener { cycleRepeat() }
-    t(R.id.mAb).setOnClickListener { svc()?.abTap() }; im(R.id.mEq).setOnClickListener { soundDlg() }; t(R.id.mSpd).setOnClickListener { spdDlg() }
+    t(R.id.mAb).setOnClickListener { svc()?.abTap() }; im(R.id.mEq).setOnClickListener { soundDlg() }; t(R.id.mSpd).setOnClickListener { spdDlg() }; t(R.id.mFx).setOnClickListener { fxDlg() }
     im(R.id.mFav).setOnClickListener { val s = svc() ?: return@setOnClickListener; val f = (prefs.getStringSet("favs", emptySet()) ?: emptySet()).toMutableSet(); if (!f.add(s.uri)) f.remove(s.uri); prefs.edit().putStringSet("favs", HashSet(f)).apply() }
     im(R.id.mMore).setOnClickListener { moreDlg() }; t(R.id.mLyr).setOnClickListener { lyrics() }
     t(R.id.mQ).setOnClickListener { val s = svc() ?: return@setOnClickListener; AlertDialog.Builder(this).setTitle("Playing Queue").setItems(s.names.toTypedArray()) { _, i -> s.jump(i) }.show() }
@@ -63,7 +63,7 @@ class MusicActivity : AppCompatActivity() {
       val on = 0xFFFF6B5A.toInt()
       im(R.id.mShuf).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
       im(R.id.mShuf2).visibility = View.GONE; im(R.id.mRep2).visibility = View.GONE; im(R.id.mShuf2).setColorFilter(if (s.shuffle) on else -1); im(R.id.mRep2).setColorFilter(if (s.loop > 0) on else -1); im(R.id.mRep2).setImageResource(if (s.loop == 1) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
-      t(R.id.mAb).setTextColor(if (s.abA >= 0) on else -1); t(R.id.mSpd).text = "${s.rate}".removeSuffix(".0") + "x"
+      t(R.id.mAb).setTextColor(if (s.abA >= 0) on else -1); t(R.id.mSpd).text = "${s.rate}".removeSuffix(".0") + "x"; t(R.id.mFx).text = s.fxLabel; t(R.id.mFx).setTextColor(if (s.fx != "off") on else -1)
       val fav = (prefs.getStringSet("favs", emptySet()) ?: emptySet()).contains(s.uri); im(R.id.mFav).setImageResource(if (fav) R.drawable.ic_fav_on else R.drawable.ic_fav); im(R.id.mFav).setColorFilter(if (fav) on else -1)
       if (s.idx != lastIdx) { lastIdx = s.idx; deck.art = null; val u = Uri.parse(s.uri)
         ex.execute { val bmp = try { if (Build.VERSION.SDK_INT >= 29) contentResolver.loadThumbnail(u, Size(600, 600), null) else null } catch (_: Throwable) { null }; runOnUiThread { deck.art = bmp; if (bmp != null && prefs.getInt("mbg", 0) == 1) applyMusicBg(android.graphics.Bitmap.createScaledBitmap(bmp, 1, 1, true).getPixel(0, 0)) } } }
@@ -107,6 +107,12 @@ class MusicActivity : AppCompatActivity() {
     AlertDialog.Builder(this).setTitle("Sound").setView(ScrollView(this).apply { addView(root) }).setNeutralButton("Reset") { _, _ -> on = false; pre = 0f; for (i in 0 until 10) b[i] = 0f; commit(); prefs.edit().putInt("m_boost", 100).apply(); s.applyBoost(100) }.setPositiveButton("Done", null).show() }
   private fun eqDlg() { val s = svc() ?: return; val n = (0 until MediaPlayer.Equalizer.getPresetCount()).map { MediaPlayer.Equalizer.getPresetName(it) }
     AlertDialog.Builder(this).setTitle("Equalizer").setSingleChoiceItems((listOf("Off") + n).toTypedArray(), s.eqIdx + 1) { d, i -> s.setEq(i - 1); d.dismiss() }.show() }
+  private fun fxDlg() { val s = svc() ?: return
+    val names = arrayOf("Off", "5.1 Surround (virtual)", "4D  slow circle + bass", "8D  circle around your head", "12D  faster, wider, deeper", "16D  fastest, widest")
+    AlertDialog.Builder(this).setTitle("Surround effect · use headphones")
+      .setSingleChoiceItems(names, Fx.MODES.indexOf(s.fx).coerceAtLeast(0)) { d, w -> s.setFx(Fx.MODES[w]); d.dismiss() }
+      .setNeutralButton("Clear converted (" + Fx.cacheSize(this) / (1024 * 1024) + " MB)") { _, _ -> Fx.clear(this); Toast.makeText(this, "Converted songs deleted", Toast.LENGTH_SHORT).show() }
+      .setNegativeButton("Close", null).show() }
   private fun spdDlg() { val s = svc() ?: return; val v = floatArrayOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)
     AlertDialog.Builder(this).setTitle("Speed").setItems(v.map { "${it}x" }.toTypedArray()) { _, i -> s.rate = v[i] }.show() }
   private fun applyMusicBg(art: Int?) { val root = findViewById<View>(R.id.musicRoot); val acc = T.accent(this)

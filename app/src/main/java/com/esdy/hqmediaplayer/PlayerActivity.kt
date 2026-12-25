@@ -85,7 +85,7 @@ class PlayerActivity : AppCompatActivity() {
     am = getSystemService(AUDIO_SERVICE) as AudioManager
     MusicService.instance?.pause()
     video = findViewById(R.id.video); hud = findViewById(R.id.hud); seek = findViewById(R.id.seek); top = findViewById(R.id.top); bottom = findViewById(R.id.bottom)
-    setupDownloadAction()
+    setupDownloadAction(); setupFxAction()
     qa = findViewById(R.id.qa); night = findViewById(R.id.night); panelHost = findViewById(R.id.panelHost); panel = findViewById(R.id.panel)
     bPlay = findViewById(R.id.bPlay); bDec = findViewById(R.id.bDec); bUnlock = findViewById(R.id.bUnlock)
     subBox = findViewById(R.id.subBox); subL1 = findViewById(R.id.subL1); subL2 = findViewById(R.id.subL2); subL1.movementMethod = LinkMovementMethod.getInstance(); subL1.highlightColor = 0
@@ -278,7 +278,50 @@ class PlayerActivity : AppCompatActivity() {
     downloadAction = action
   }
 
-  private fun refreshDownloadAction() { downloadAction?.visibility = if (!locked && uris.isNotEmpty() && idx in uris.indices && isDownloadableRemoteMedia(uris[idx])) View.VISIBLE else View.GONE }
+  private fun refreshDownloadAction() { downloadAction?.visibility = if (!locked && uris.isNotEmpty() && idx in uris.indices && isDownloadableRemoteMedia(uris[idx])) View.VISIBLE else View.GONE; refreshFxAction() }
+
+  // ---------- surround audio (5.1 / 4D / 8D / 12D / 16D) for videos stored on this phone
+  private var fxAction: TextView? = null
+  private var fxToken = 0
+  private fun setupFxAction() {
+    val root = findViewById<FrameLayout>(android.R.id.content).getChildAt(0) as? FrameLayout ?: return
+    val a = TextView(this).apply {
+      text = "🎧 Surround"; textSize = 12f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER; setPadding(dp(12), dp(8), dp(12), dp(8))
+      background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0xDD202A35.toInt()); setStroke(dp(1), 0x88FFFFFF.toInt()) }
+      elevation = dp(8).toFloat(); visibility = View.GONE
+      setOnClickListener { fxVideoDialog() }
+    }
+    root.addView(a, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(140); marginEnd = dp(12) })
+    fxAction = a
+  }
+  private fun fxLocal(): Uri? { val sx = uris.getOrNull(idx) ?: return null; val u = Uri.parse(sx); return if (u.scheme == "content" || u.scheme == "file") u else null }
+  private fun refreshFxAction() { fxAction?.visibility = if (!locked && fxLocal() != null) View.VISIBLE else View.GONE }
+  private fun fxVideoDialog() {
+    val u = fxLocal() ?: return
+    val names = arrayOf("Original audio", "5.1 Surround (virtual)", "4D", "8D", "12D", "16D")
+    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Surround audio · use headphones")
+      .setItems(names) { _, i -> if (i == 0) fxVideoOriginal() else fxVideoApply(u, Fx.MODES[i]) }.setNegativeButton("Close", null).show()
+  }
+  private fun fxVideoApply(u: Uri, mode: String) {
+    val out = Fx.cacheFileAac(this, u.toString(), mode)
+    if (out.exists() && out.length() > 1000) { fxAttach(out, mode); return }
+    val token = ++fxToken
+    fxAction?.text = "🎧 $mode 0%"; hud("Converting the audio to $mode. The video keeps playing.")
+    Thread {
+      var err: String? = null
+      try { Fx.convertAac(this, u, mode, out, { token != fxToken || isDestroyed }) { pct -> runOnUiThread { if (token == fxToken) fxAction?.text = "🎧 $mode $pct%" } } }
+      catch (e: Throwable) { err = e.message ?: e.javaClass.simpleName; out.delete() }
+      runOnUiThread {
+        if (token == fxToken) { if (err == null) fxAttach(out, mode) else { fxAction?.text = "🎧 Surround"; if (err != "cancelled") hud("Couldn't convert this video's audio") } }
+      }
+    }.start()
+  }
+  private fun fxAttach(f: java.io.File, mode: String) { mp.addSlave(IMedia.Slave.Type.Audio, Uri.fromFile(f), true); fxAction?.text = "🎧 $mode"; hud("$mode audio on") }
+  private fun fxVideoOriginal() {
+    fxToken++; fxAction?.text = "🎧 Surround"
+    try { val t = mp.audioTracks?.firstOrNull { it.id >= 0 }; if (t != null) mp.setAudioTrack(t.id) } catch (_: Throwable) {}
+    hud("Original audio")
+  }
 
   private fun isDownloadableRemoteMedia(raw: String): Boolean {
     val u = try { Uri.parse(raw) } catch (_: Exception) { return false }
@@ -291,6 +334,7 @@ class PlayerActivity : AppCompatActivity() {
   // ---------- loading / decoding
   private fun load(i: Int) {
     if (i != idx) recovers = 0; idx = i; voutSeen = false; prefs.edit().putString("last", uris[i]).apply(); Recent.add(this, uris[i], names.getOrElse(i) { "" }); val u = Uri.parse(uris[i]); findViewById<TextView>(R.id.title).text = names.getOrElse(i) { "" }
+    fxToken++; fxAction?.text = "🎧 Surround"
     refreshDownloadAction()
     try { pfd?.close() } catch (_: Exception) {}; pfd = null
     val m = try { if (u.scheme == "content") { pfd = contentResolver.openFileDescriptor(u, "r"); Media(lib, pfd!!.fileDescriptor) } else Media(lib, u) } catch (e: Throwable) { Toast.makeText(this, "Cannot open this file. Try opening it from the folders inside the app.", Toast.LENGTH_LONG).show(); finish(); return }

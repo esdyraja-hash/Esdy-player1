@@ -1,4 +1,4 @@
 # ESDY HQ Media Player
 Build: push this folder to GitHub, run the Build APK action, download the APK from Artifacts.
 
-v52.0: Smart Browser with Shield / VPN / bookmarks / history / find in page inside. See ESDY-v52-BROWSER-ALL-IN-ONE-NOTES.txt.
+v53.0: Surround for songs (5.1 / 4D / 8D / 12D / 16D). See ESDY-v53-SURROUND-NOTES.txt.
