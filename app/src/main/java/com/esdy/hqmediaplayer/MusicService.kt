@@ -128,7 +128,7 @@ class MusicService : Service() {
         fxJobs.remove(key)
         if (uris.getOrNull(idx) == us && fxMode == mode) {
           fxBusy = false; fxProgress = -1
-          if (err == null) { fxSwapTo(Uri.fromFile(out)); fxToast(mode + " on") } else if (err != "cancelled") fxToast("Couldn't convert this song")
+          if (err == null) { fxSwapTo(Uri.fromFile(out)); fxToast(mode + " on") } else if (err != "cancelled") fxToast("Couldn't convert: " + (err ?: "").take(80))
         }
       }
     }

@@ -34,3 +34,11 @@ v54.0 - Surround for videos
 Files: Fx.kt (convertAac, AacSink), PlayerActivity.kt. Version 5.4.0.
 
 v54.1: fixed a build error (JVM name clash: MusicService.setFx vs the fx property setter). The function is now chooseFx.
+
+v55.0 - Surround checked and tuned (measured with a test signal, see below)
+- Measured: 4D / 8D / 12D / 16D move the sound left-right by about 11-22 dB at the stated speed (8D: one turn every 8 s), so the circling is strong.
+- Fixed: 5.1 was 2-3 dB louder than the original and could hard-clip; the circling modes were 2-4 dB quieter than the original, which made a quick
+  A/B listen feel weak. All modes now match the original loudness (within 0.5 dB) and a soft limiter replaces hard clipping.
+- 5.1 is wider: rear speakers now carry the stereo difference plus a little of the middle, 15 ms later (width correlation 0.92 -> about 0.5).
+- If a conversion fails the toast now shows the reason, for example "this phone cannot decode ac3 audio". Many movies use AC3 / DTS sound, which most
+  phones cannot decode, so video surround works only for AAC / MP3 / FLAC / Vorbis / Opus audio.

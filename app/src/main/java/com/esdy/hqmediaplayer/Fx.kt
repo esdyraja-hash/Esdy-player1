@@ -20,6 +20,7 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * Surround converter. Decodes a song from this phone, re-renders it as binaural (headphone) audio and stores it as a WAV in the app cache.
@@ -53,13 +54,13 @@ object Fx {
 
   // ---------------------------------------------------------------- presets
   /** period = seconds per turn around the head (0 = fixed), wet = reverb, bass = low boost, side = stereo ambience kept, depth = quieter when behind, wob = uneven orbit. */
-  private class P(val period: Double, val wet: Float, val bass: Float, val side: Float, val depth: Float, val wob: Double)
+  private class P(val period: Double, val wet: Float, val bass: Float, val side: Float, val depth: Float, val wob: Double, val gain: Float)
   private fun preset(m: String): P = when (m) {
-    "4D" -> P(12.0, 0.22f, 0.55f, 0.6f, 0.0f, 0.0)
-    "8D" -> P(8.0, 0.28f, 0.0f, 0.6f, 0.0f, 0.0)
-    "12D" -> P(5.0, 0.34f, 0.0f, 0.8f, 0.25f, 0.5)
-    "16D" -> P(3.2, 0.40f, 0.25f, 1.0f, 0.4f, 0.9)
-    else -> P(0.0, 0.18f, 0.0f, 1.0f, 0.0f, 0.0)
+    "4D" -> P(12.0, 0.22f, 0.55f, 0.6f, 0.0f, 0.0, 1.27f)
+    "8D" -> P(8.0, 0.28f, 0.0f, 0.6f, 0.0f, 0.0, 1.4f)
+    "12D" -> P(5.0, 0.34f, 0.0f, 0.8f, 0.25f, 0.5, 1.5f)
+    "16D" -> P(3.2, 0.40f, 0.25f, 1.0f, 0.4f, 0.9, 1.5f)
+    else -> P(0.0, 0.22f, 0.0f, 1.0f, 0.0f, 0.0, 1.0f)
   }
 
   // ---------------------------------------------------------------- DSP building blocks
@@ -115,7 +116,7 @@ object Fx {
     private val kLow = (1.0 - exp(-2.0 * PI * 160.0 / sr)).toFloat()
     private var low = 0f
     private var n = 0L
-    private val dly = FloatArray((sr * 0.015).toInt() + 2); private var di = 0
+    private val dlyS = FloatArray((sr * 0.015).toInt() + 2); private val dlyM = FloatArray(dlyS.size); private var di = 0
 
     /** [s] holds one frame of [ch] channels (-1..1). Writes the stereo result into [out]. */
     fun process(s: FloatArray, ch: Int, out: FloatArray) {
@@ -126,18 +127,19 @@ object Fx {
       var oL: Float; var oR: Float
       if (is51) {
         val fl: Float; val fr: Float; val c: Float; val lfe: Float; val bl: Float; val br: Float
-        if (ch >= 6) { fl = s[0]; fr = s[1]; c = s[2]; lfe = s[3]; bl = s[4]; br = s[5] }
+        if (ch >= 6) { fl = s[0]; fr = s[1]; c = s[2]; lfe = s[3]; bl = s[4] * 1.1f; br = s[5] * 1.1f }
         else {
           fl = l; fr = r; c = 0f; lfe = 0f
-          val amb = (l - r) * 0.5f; dly[di] = amb; di = (di + 1) % dly.size; val d = dly[di]
-          bl = d; br = -d
+          dlyS[di] = (l - r) * 0.5f; dlyM[di] = (l + r) * 0.5f; di = (di + 1) % dlyS.size
+          val dS = dlyS[di]; val dM = dlyM[di]
+          bl = (dS + 0.12f * dM) * 2.0f; br = (-dS + 0.12f * dM) * 2.0f
         }
         vA.tick(fl, -0.5236, o); oL = o[0]; oR = o[1]
         vB.tick(fr, 0.5236, o); oL += o[0]; oR += o[1]
         vC.tick(c, 0.0, o); oL += o[0]; oR += o[1]
-        vD.tick(bl * 1.1f, -1.9199, o); oL += o[0]; oR += o[1]
-        vE.tick(br * 1.1f, 1.9199, o); oL += o[0]; oR += o[1]
-        oL = (oL + lfe * 0.5f) * 1.3f; oR = (oR + lfe * 0.5f) * 1.3f
+        vD.tick(bl, -1.9199, o); oL += o[0]; oR += o[1]
+        vE.tick(br, 1.9199, o); oL += o[0]; oR += o[1]
+        oL = (oL + lfe * 0.5f) * 0.95f; oR = (oR + lfe * 0.5f) * 0.95f
       } else {
         val t = n.toDouble() / sr
         var az = 2.0 * PI * t / p.period
@@ -150,10 +152,16 @@ object Fx {
       }
       val rin = (oL + oR) * 0.5f * p.wet
       oL += rvL.p(rin); oR += rvR.p(rin)
-      out[0] = clip(oL * 0.85f); out[1] = clip(oR * 0.85f)
+      out[0] = clip(oL * 0.85f * p.gain); out[1] = clip(oR * 0.85f * p.gain)
       n++
     }
-    private fun clip(x: Float): Float = if (x > 1f) 1f else if (x < -1f) -1f else x
+    /** Soft limiter: untouched below 0.8, smoothly squeezed above, so loud passages never hard-clip. */
+    private fun clip(x: Float): Float {
+      val a = abs(x)
+      if (a < 0.8f) return x
+      val y = 0.8f + 0.2f * tanh((a - 0.8f) / 0.2f)
+      return if (x < 0f) -y else y
+    }
   }
 
   // ---------------------------------------------------------------- converter
@@ -174,7 +182,8 @@ object Fx {
       val mime = fmt.getString(MediaFormat.KEY_MIME) ?: throw IOException("Unknown format")
       val durUs = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
       var sr = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE); var ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-      val dec = MediaCodec.createDecoderByType(mime); codec = dec
+      val dec = try { MediaCodec.createDecoderByType(mime) } catch (e: Throwable) { throw IOException("this phone cannot decode " + mime.removePrefix("audio/") + " audio") }
+      codec = dec
       dec.configure(fmt, null, null, 0); dec.start()
       val file = RandomAccessFile(tmp, "rw"); raf = file
       file.setLength(0); file.write(ByteArray(44))
@@ -317,7 +326,8 @@ object Fx {
       val mime = fmt.getString(MediaFormat.KEY_MIME) ?: throw IOException("Unknown format")
       val durUs = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
       var sr = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE); var ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-      val d = MediaCodec.createDecoderByType(mime); dec = d
+      val d = try { MediaCodec.createDecoderByType(mime) } catch (e: Throwable) { throw IOException("this phone cannot decode " + mime.removePrefix("audio/") + " audio (common for AC3 / DTS movie sound)") }
+      dec = d
       d.configure(fmt, null, null, 0); d.start()
       val sk = AacSink(tmp); sink = sk
       var eng = Engine(mode, sr)

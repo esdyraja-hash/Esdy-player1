@@ -312,7 +312,7 @@ class PlayerActivity : AppCompatActivity() {
       try { Fx.convertAac(this, u, mode, out, { token != fxToken || isDestroyed }) { pct -> runOnUiThread { if (token == fxToken) fxAction?.text = "🎧 $mode $pct%" } } }
       catch (e: Throwable) { err = e.message ?: e.javaClass.simpleName; out.delete() }
       runOnUiThread {
-        if (token == fxToken) { if (err == null) fxAttach(out, mode) else { fxAction?.text = "🎧 Surround"; if (err != "cancelled") hud("Couldn't convert this video's audio") } }
+        if (token == fxToken) { if (err == null) fxAttach(out, mode) else { fxAction?.text = "🎧 Surround"; if (err != "cancelled") hud("Couldn't convert: " + (err ?: "").take(80)) } }
       }
     }.start()
   }
