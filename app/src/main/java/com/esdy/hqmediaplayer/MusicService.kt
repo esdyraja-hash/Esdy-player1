@@ -106,7 +106,7 @@ class MusicService : Service() {
   private fun fxCached(us: String): File? { if (fxMode == "off") return null; val f = Fx.cacheFile(this, us, fxMode); return if (f.exists() && f.length() > 1000) f else null }
   private fun fxSwapTo(u: Uri) { val pos = mp.time; val was = mp.isPlaying; openMedia(u); mp.play()
     h.postDelayed({ try { mp.time = pos; if (!was) mp.pause() } catch (_: Throwable) {}; refresh() }, 300) }
-  fun setFx(mode: String) { fx = mode; fxBusy = false; fxProgress = -1
+  fun chooseFx(mode: String) { fx = mode; fxBusy = false; fxProgress = -1
     if (uris.isEmpty()) return
     if (mode == "off") { fxSwapTo(Uri.parse(uris[idx])); fxToast("Surround off"); return }
     val c = fxCached(uris[idx])

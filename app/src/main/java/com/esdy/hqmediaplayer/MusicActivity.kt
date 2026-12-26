@@ -110,7 +110,7 @@ class MusicActivity : AppCompatActivity() {
   private fun fxDlg() { val s = svc() ?: return
     val names = arrayOf("Off", "5.1 Surround (virtual)", "4D  slow circle + bass", "8D  circle around your head", "12D  faster, wider, deeper", "16D  fastest, widest")
     AlertDialog.Builder(this).setTitle("Surround effect · use headphones")
-      .setSingleChoiceItems(names, Fx.MODES.indexOf(s.fx).coerceAtLeast(0)) { d, w -> s.setFx(Fx.MODES[w]); d.dismiss() }
+      .setSingleChoiceItems(names, Fx.MODES.indexOf(s.fx).coerceAtLeast(0)) { d, w -> s.chooseFx(Fx.MODES[w]); d.dismiss() }
       .setNeutralButton("Clear converted (" + Fx.cacheSize(this) / (1024 * 1024) + " MB)") { _, _ -> Fx.clear(this); Toast.makeText(this, "Converted songs deleted", Toast.LENGTH_SHORT).show() }
       .setNegativeButton("Close", null).show() }
   private fun spdDlg() { val s = svc() ?: return; val v = floatArrayOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f)

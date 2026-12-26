@@ -32,3 +32,5 @@ v54.0 - Surround for videos
 - A long movie takes several minutes to convert the first time; after that it switches instantly. Only the first audio track is converted.
 - Works for local files only (not online streams) and not for DRM-protected files.
 Files: Fx.kt (convertAac, AacSink), PlayerActivity.kt. Version 5.4.0.
+
+v54.1: fixed a build error (JVM name clash: MusicService.setFx vs the fx property setter). The function is now chooseFx.
