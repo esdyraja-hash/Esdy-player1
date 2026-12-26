@@ -46,10 +46,16 @@ object Fx {
   }
   fun clear(c: Context) { File(c.cacheDir, "fx").listFiles()?.forEach { it.delete() } }
   fun cacheSize(c: Context): Long = File(c.cacheDir, "fx").listFiles()?.sumOf { it.length() } ?: 0L
-  private fun trim(c: Context, cap: Long) {
-    val fs = File(c.cacheDir, "fx").listFiles()?.filter { it.name.endsWith(".wav") || it.name.endsWith(".m4a") }?.sortedBy { it.lastModified() } ?: return
-    var total = fs.sumOf { it.length() }
-    for (f in fs) { if (total <= cap) break; total -= f.length(); f.delete() }
+  private fun trim(c: Context, cap: Long, keep: File) {
+    val fs = File(c.cacheDir, "fx").listFiles()?.filter {
+      (it.name.endsWith(".wav") || it.name.endsWith(".m4a")) && it.absoluteFile != keep.absoluteFile
+    }?.sortedBy { it.lastModified() } ?: return
+    var total = fs.sumOf { it.length() } + (if (keep.exists()) keep.length() else 0L)
+    for (f in fs) {
+      if (total <= cap) break
+      val size = f.length()
+      if (f.delete()) total -= size
+    }
   }
 
   // ---------------------------------------------------------------- presets
@@ -238,7 +244,10 @@ object Fx {
       try { codec?.release() } catch (_: Throwable) {}
       try { ex.release() } catch (_: Throwable) {}
       try { raf?.close() } catch (_: Throwable) {}
-      if (ok) { out.delete(); tmp.renameTo(out); trim(c, 800L * 1024 * 1024) } else tmp.delete()
+      if (ok) {
+        if (!tmp.renameTo(out)) throw IOException("Could not finalize converted audio")
+        trim(c, 800L * 1024 * 1024, out)
+      } else tmp.delete()
     }
   }
 
@@ -375,7 +384,10 @@ object Fx {
       try { dec?.release() } catch (_: Throwable) {}
       try { ex.release() } catch (_: Throwable) {}
       sink?.release()
-      if (ok) { out.delete(); tmp.renameTo(out); trim(c, 800L * 1024 * 1024) } else tmp.delete()
+      if (ok) {
+        if (!tmp.renameTo(out)) throw IOException("Could not finalize converted audio")
+        trim(c, 800L * 1024 * 1024, out)
+      } else tmp.delete()
     }
   }
 }

@@ -78,6 +78,13 @@ class DlService : Service() {
 /** Fires at the time chosen in Downloads ▸ Settings ▸ Schedule and starts every paused download. */
 class DlScheduleReceiver : BroadcastReceiver() {
   override fun onReceive(c: Context, i: Intent?) {
-    val m = DlManager.get(c); m.scheduleAt = 0; m.resumeAll(); DlService.start(c)
+    val m = DlManager.get(c)
+    if (i?.action == Intent.ACTION_BOOT_COMPLETED || i?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+      m.restoreSchedule()
+      return
+    }
+    m.scheduleAt = 0
+    m.resumeAll()
+    DlService.start(c)
   }
 }

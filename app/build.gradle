@@ -1,5 +1,5 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
-def vc = (project.findProperty('vCode') ?: '1').toString().toInteger()
+def vc = (project.findProperty('vCode') ?: '56').toString().toInteger()
 android {
   namespace 'com.esdy.hqmediaplayer'; compileSdk 34
   // Private release signing values are supplied through environment variables, never stored in source control.
@@ -20,7 +20,7 @@ android {
     debug { }
     release { if (System.getenv('UPLOAD_KEYSTORE')) signingConfig signingConfigs.upload }
   }
-  defaultConfig { applicationId 'com.esdy.hqmediaplayer'; minSdk 24; targetSdk 34; versionCode vc; versionName '5.5.0'
+  defaultConfig { applicationId 'com.esdy.hqmediaplayer'; minSdk 24; targetSdk 34; versionCode vc; versionName '5.6.0'
     ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' } }
   compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
   kotlinOptions { jvmTarget = '17' }

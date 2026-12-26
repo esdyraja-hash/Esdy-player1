@@ -1,6 +1,7 @@
 package com.esdy.hqmediaplayer
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.TimePickerDialog
 import android.content.ClipboardManager
 import android.content.Intent
@@ -15,6 +16,7 @@ import android.os.Looper
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.Formatter
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -128,7 +130,7 @@ class DownloadActivity : AppCompatActivity() {
         1 -> choose("Simultaneous downloads", listOf("1" to 1, "2" to 2, "3" to 3, "5" to 5), m.maxParallel) { m.maxParallel = it; m.pump() }
         2 -> choose("Speed limit", listOf("Unlimited" to 0, "256 KB/s" to 256, "512 KB/s" to 512, "1 MB/s" to 1024, "2 MB/s" to 2048, "5 MB/s" to 5120, "10 MB/s" to 10240), m.speedLimitKb) { m.speedLimitKb = it }
         3 -> { m.wifiOnly = !m.wifiOnly; toast("Wi-Fi only " + (if (m.wifiOnly) "on" else "off")); m.pump(); settings() }
-        else -> if (m.scheduleAt > 0) AlertDialog.Builder(this).setTitle("Scheduled start").setMessage("Paused downloads start at $sched.")
+        else -> if (m.scheduleAt > 0) AlertDialog.Builder(this).setTitle("Scheduled start").setMessage("Paused downloads start at $sched. Android Alarms & reminders access is required for reliable background scheduling.")
           .setPositiveButton("Change") { _, _ -> pickTime() }.setNeutralButton("Cancel schedule") { _, _ -> m.cancelSchedule(); toast("Schedule cancelled") }.setNegativeButton("Close", null).show()
         else pickTime()
       }
@@ -139,9 +141,22 @@ class DownloadActivity : AppCompatActivity() {
     AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(opts.map { it.first }.toTypedArray(), opts.indexOfFirst { it.second == current }) { d, w -> set(opts[w].second); d.dismiss(); settings() }.show()
   }
   private fun pickTime() {
-    toast("Tip: tap Pause all first. Paused downloads start at the time you pick.")
+    if (Build.VERSION.SDK_INT >= 31) {
+      val alarms = getSystemService(ALARM_SERVICE) as AlarmManager
+      if (!alarms.canScheduleExactAlarms()) {
+        AlertDialog.Builder(this).setTitle("Allow scheduled downloads")
+          .setMessage("Android requires ESDY to have Alarms & reminders access so scheduled downloads can reliably start in the background.")
+          .setPositiveButton("Open settings") { _, _ ->
+            try { startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))) }
+            catch (_: Exception) { toast("Open Android Settings ▸ Apps ▸ ESDY HQ Media Player ▸ Alarms & reminders") }
+          }
+          .setNegativeButton("Cancel", null).show()
+        return
+      }
+    }
+    toast("Tip: pause downloads first. ESDY will start them at the scheduled time.")
     val cal = Calendar.getInstance()
-    TimePickerDialog(this, { _, h, mi -> m.schedule(h, mi); toast("Scheduled") }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), DateFormat.is24HourFormat(this)).show()
+    TimePickerDialog(this, { _, h, mi -> m.schedule(h, mi); toast("Scheduled downloads") }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), DateFormat.is24HourFormat(this)).show()
   }
 
   // ---------- list

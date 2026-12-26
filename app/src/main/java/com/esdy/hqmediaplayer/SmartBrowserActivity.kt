@@ -315,7 +315,10 @@ class SmartBrowserActivity : AppCompatActivity() {
       .setPositiveButton("Save & turn on") { _, _ ->
         val pn = port.text.toString().trim().toIntOrNull() ?: 0
         if (host.text.toString().isBlank() || pn !in 1..65535) { toast("Enter a server and a port from 1 to 65535"); return@setPositiveButton }
-        NetProxy.save(c, type.selectedItem.toString(), host.text.toString(), pn, user.text.toString(), pass.text.toString(), true)
+        if (!NetProxy.save(c, type.selectedItem.toString(), host.text.toString(), pn, user.text.toString(), pass.text.toString(), true)) {
+          toast("Could not encrypt proxy credentials on this device. Proxy settings were not changed.")
+          return@setPositiveButton
+        }
         NetProxy.apply(c) { ok ->
           refreshStatusHint()
           if (ok) { toast("Proxy on · checking your IP"); openTab("https://api.ipify.org") } else toast("This phone's WebView can't use a proxy. Update Android System WebView.")

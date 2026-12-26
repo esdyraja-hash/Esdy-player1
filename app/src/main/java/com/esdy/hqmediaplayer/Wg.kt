@@ -20,9 +20,17 @@ object Wg {
 
   fun backend(c: Context): GoBackend = backend ?: synchronized(this) { backend ?: GoBackend(c.applicationContext).also { backend = it } }
   private fun file(c: Context) = File(c.filesDir, "wg.conf")
-  fun hasConfig(c: Context): Boolean = file(c).exists()
-  fun configText(c: Context): String = try { file(c).readText() } catch (_: Exception) { "" }
-  fun removeConfig(c: Context) { file(c).delete() }
+  private fun prefs(c: Context) = c.getSharedPreferences("esdy_wireguard", Context.MODE_PRIVATE)
+  fun hasConfig(c: Context): Boolean = configText(c).isNotBlank()
+  fun configText(c: Context): String {
+    val stored = Secrets.get(prefs(c), "config")
+    if (stored.isNotBlank()) return stored
+    val legacy = try { file(c).takeIf { it.exists() }?.readText().orEmpty() } catch (_: Exception) { "" }
+    if (legacy.isBlank()) return ""
+    if (Secrets.put(prefs(c), "config", legacy)) file(c).delete()
+    return if (prefs(c).getString("config", "")?.startsWith("enc:") == true) Secrets.get(prefs(c), "config") else ""
+  }
+  fun removeConfig(c: Context) { file(c).delete(); prefs(c).edit().remove("config").apply() }
   fun endpoint(c: Context): String = Regex("(?im)^\\s*Endpoint\\s*=\\s*(\\S+)").find(configText(c))?.groupValues?.get(1) ?: ""
 
   /** Checks the text with the WireGuard parser and stores it privately. Returns an error message, or null when it was saved. */
@@ -30,7 +38,11 @@ object Wg {
     val t = text.trim()
     if (t.isEmpty()) return "Nothing to import"
     if (t.length > 20000) return "That is too large to be a WireGuard config"
-    return try { Config.parse(ByteArrayInputStream(t.toByteArray())); file(c).writeText(t + "\n"); null } catch (e: Exception) { e.message ?: "Not a valid WireGuard config" }
+    return try {
+      Config.parse(ByteArrayInputStream(t.toByteArray()))
+      if (!Secrets.put(prefs(c), "config", t + "\n")) "Could not encrypt the WireGuard configuration on this device"
+      else { file(c).delete(); null }
+    } catch (e: Exception) { e.message ?: "Not a valid WireGuard config" }
   }
 
   fun isUp(c: Context): Boolean { if (!hasConfig(c)) return false; return try { backend(c).getState(tunnel) == Tunnel.State.UP } catch (_: Throwable) { false } }

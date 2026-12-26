@@ -1,0 +1,47 @@
+ESDY HQ MEDIA PLAYER v56.0 — REPAIR NOTES
+
+Base: ESDY-HQ-Media-Player-v55-SURROUND-TUNED.zip
+Version name: 5.6.0
+Default version code: 56 (CI may override it with the GitHub run number)
+
+CHANGES
+1. Download scheduling
+   - Uses exact alarm-clock scheduling only when Android reports exact-alarm access.
+   - Requests the Android Alarms & reminders special-access screen before scheduling when exact-alarm access is missing.
+   - Retains an inexact 10-minute fallback for rare permission-revocation races during boot restoration.
+   - Persists the one-shot schedule and restores it after device reboot or app replacement.
+   - An overdue schedule is re-armed to fire shortly after boot.
+   - Exact background timing requires Android Alarms & reminders access; Android battery restrictions can still affect execution.
+
+2. Surround conversion cache
+   - Cache trimming excludes the newly generated output from eviction.
+   - The cache may temporarily exceed 800 MiB when the current output itself is larger than the cap.
+   - Failed output finalization now reports an error instead of silently treating a failed rename as success.
+
+3. Secret storage
+   - Proxy username/password use Android Keystore AES-GCM encryption.
+   - WireGuard configuration is stored encrypted in app-private preferences; legacy wg.conf is migrated then deleted when encryption succeeds.
+   - Download cookies are encrypted when the download queue is persisted; existing plaintext cookie values are migrated on the next successful save.
+   - Encryption failure never falls back to writing plaintext. Secret reads fail closed if legacy migration cannot be persisted.
+
+4. ESDY Shield DNS
+   - When DoH is enabled, a DoH failure no longer silently falls back to plaintext UDP DNS.
+   - When DoH is explicitly disabled, the selected UDP DNS upstream remains available.
+   - UI copy now explains the no-plaintext-fallback behavior.
+
+PRESERVED
+- Existing player UI and playback features.
+- Existing surround DSP presets and processing algorithm.
+- Existing download queue format, with backward-compatible cookie decoding.
+- Existing proxy and WireGuard settings APIs.
+
+VALIDATION
+- All Android XML resources parsed successfully.
+- Static checks passed for manifest boot recovery, alarm fallback, cache output preservation, encrypted proxy credentials, encrypted WireGuard config, encrypted download cookies, and DoH no-plaintext-fallback behavior.
+- Full Android Gradle build and device/runtime tests were not run in this environment because no Gradle executable/wrapper or Android SDK build environment is present.
+
+KNOWN LIMITATIONS / FOLLOW-UP
+- ESDY Shield still processes IPv4 UDP DNS only; TCP DNS and IPv6 DNS are not implemented by this patch.
+- If exact-alarm access is revoked after a schedule is created, boot recovery uses an inexact fallback and Android may delay execution.
+- Android Keystore-backed encryption is device-specific; uninstall/reinstall or Keystore invalidation can make previously encrypted secrets unreadable.
+- Torrent ABI packaging, FileProvider scope, and full cleartext-traffic policy still require separate compatibility review.

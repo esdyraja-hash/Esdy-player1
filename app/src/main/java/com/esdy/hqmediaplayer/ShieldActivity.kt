@@ -62,7 +62,7 @@ class ShieldActivity : AppCompatActivity() {
     for (v in listOf(dohRow, provRow, browserRow, listRow)) root.addView(v)
     root.addView(TextView(this).apply {
       textSize = 12f; setTextColor(T.sub(c)); setPadding(dp(4), dp(10), dp(4), 0)
-      text = "The Shield blocks ad, tracker and malware domains for every app on this phone and encrypts your DNS lookups. " +
+      text = "The Shield filters supported IPv4 UDP DNS lookups from apps on this phone. TCP DNS and IPv6 DNS are not handled yet. With Encrypted DNS enabled, failed DoH requests are not downgraded to plaintext DNS. " +
         "It does not hide your IP address or change your country: for that you need a VPN server (see Smart Browser ▸ Proxy / VPN, or your VPN provider's app).\n\n" +
         "Android asks for permission once. For always-on protection use Android Settings ▸ VPN ▸ ESDY Shield ▸ Always-on."
     })
@@ -110,9 +110,9 @@ class ShieldActivity : AppCompatActivity() {
     val on = Shield.running
     big.text = if (on) "ON\nTap to turn off" else "OFF\nTap to turn on"
     (big.background as? GradientDrawable)?.setColor(if (on) T.accent(this) else 0xFF8E93A3.toInt())
-    status.text = if (on) "Blocking ads and trackers on your whole phone" else "Shield is off"
+    status.text = if (on) "Filtering supported DNS lookups on this phone" else "Shield is off"
     stats.text = "Blocked ${Shield.blocked.get()} of ${Shield.total.get()} lookups this session · ${Shield.size()} domains in the filter"
-    dohRow.text = "Encrypted DNS (DNS-over-HTTPS): " + (if (Shield.doh(this)) "On" else "Off")
+    dohRow.text = "Encrypted DNS (DoH; no plaintext fallback): " + (if (Shield.doh(this)) "On" else "Off")
     provRow.text = "DNS provider: " + (Shield.PROVIDERS.firstOrNull { it.second == Shield.upstream(this) }?.first ?: "Cloudflare (1.1.1.1)")
     browserRow.text = "Block ads inside the ESDY browser: " + (if (Shield.browserBlock(this)) "On" else "Off")
   }

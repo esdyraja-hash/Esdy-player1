@@ -120,7 +120,10 @@ class ShieldService : VpnService() {
 
   private fun forward(q: ByteArray): ByteArray? {
     val up = Shield.upstream(this)
-    if (Shield.doh(this)) { try { return queryDoh(q, up) } catch (_: Exception) {} }
+    if (Shield.doh(this)) {
+      // Never downgrade an enabled encrypted-DNS setting to plaintext UDP on failure.
+      return try { queryDoh(q, up) } catch (_: Exception) { null }
+    }
     return try { queryUdp(q, up) } catch (_: Exception) { null }
   }
 

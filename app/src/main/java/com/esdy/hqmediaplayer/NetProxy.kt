@@ -19,13 +19,19 @@ object NetProxy {
   fun host(c: Context): String = p(c).getString("host", "") ?: ""
   fun port(c: Context): Int = p(c).getInt("port", 0)
   fun type(c: Context): String = p(c).getString("type", "SOCKS5") ?: "SOCKS5"
-  fun user(c: Context): String = p(c).getString("user", "") ?: ""
-  fun pass(c: Context): String = p(c).getString("pass", "") ?: ""
+  fun user(c: Context): String = Secrets.get(p(c), "user")
+  fun pass(c: Context): String = Secrets.get(p(c), "pass")
   fun enabled(c: Context): Boolean = p(c).getBoolean("on", false) && host(c).isNotBlank() && port(c) in 1..65535
   fun label(c: Context): String = if (enabled(c)) "On · ${type(c)} ${host(c)}:${port(c)}" else "Off"
 
-  fun save(c: Context, type: String, host: String, port: Int, user: String, pass: String, on: Boolean) {
-    p(c).edit().putString("type", type).putString("host", host.trim()).putInt("port", port).putString("user", user).putString("pass", pass).putBoolean("on", on).apply()
+  fun save(c: Context, type: String, host: String, port: Int, user: String, pass: String, on: Boolean): Boolean {
+    val prefs = p(c)
+    return try {
+      val encryptedUser = Secrets.enc(user)
+      val encryptedPass = Secrets.enc(pass)
+      prefs.edit().putString("user", encryptedUser).putString("pass", encryptedPass)
+        .putString("type", type).putString("host", host.trim()).putInt("port", port).putBoolean("on", on).commit()
+    } catch (_: Exception) { false }
   }
   fun setEnabled(c: Context, on: Boolean) { p(c).edit().putBoolean("on", on).apply() }
 

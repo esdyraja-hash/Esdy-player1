@@ -54,7 +54,7 @@ class DlTask(val id: Long) {
   fun toJson(): JSONObject = JSONObject().apply {
     put("id", id); put("url", url); put("name", name); put("nameFixed", nameFixed); put("cat", category)
     put("total", total); put("resumable", resumable); put("probed", probed); put("state", state); put("error", error)
-    put("ua", ua); put("cookie", cookie); put("referer", referer); put("etag", etag); put("mime", mime); put("out", outUri)
+    put("ua", ua); put("cookie", if (cookie.isEmpty()) "" else Secrets.enc(cookie)); put("referer", referer); put("etag", etag); put("mime", mime); put("out", outUri)
     put("created", created); put("finished", finished); put("single", singleDone)
     put("segs", JSONArray().apply { segs.forEach { put(JSONArray().put(it.start).put(it.end).put(it.done)) } })
   }
@@ -64,7 +64,7 @@ class DlTask(val id: Long) {
       url = o.optString("url"); name = o.optString("name"); nameFixed = o.optBoolean("nameFixed"); category = o.optString("cat", "Other")
       total = o.optLong("total", -1); resumable = o.optBoolean("resumable"); probed = o.optBoolean("probed")
       state = o.optString("state", DlState.PAUSED); error = o.optString("error")
-      ua = o.optString("ua"); cookie = o.optString("cookie"); referer = o.optString("referer"); etag = o.optString("etag")
+      ua = o.optString("ua"); cookie = Secrets.dec(o.optString("cookie")); referer = o.optString("referer"); etag = o.optString("etag")
       mime = o.optString("mime"); outUri = o.optString("out"); created = o.optLong("created"); finished = o.optLong("finished")
       singleDone = o.optLong("single")
       val a = o.optJSONArray("segs")
@@ -195,12 +195,41 @@ class DlManager private constructor(val app: Context) {
   fun blockedByWifi(): Boolean = wifiOnly && (app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
 
   fun schedule(hour: Int, minute: Int) {
-    val c = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, minute); set(java.util.Calendar.SECOND, 0); if (timeInMillis <= System.currentTimeMillis()) add(java.util.Calendar.DAY_OF_YEAR, 1) }
-    val am = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    val show = PendingIntent.getActivity(app, 7, Intent(app, DownloadActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    am.setAlarmClock(AlarmManager.AlarmClockInfo(c.timeInMillis, show), schedulePi())
+    require(hour in 0..23 && minute in 0..59) { "Invalid schedule time" }
+    val c = java.util.Calendar.getInstance().apply {
+      set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, minute); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+      if (timeInMillis <= System.currentTimeMillis()) add(java.util.Calendar.DAY_OF_YEAR, 1)
+    }
     scheduleAt = c.timeInMillis
+    armSchedule(c.timeInMillis)
   }
+
+  /** Re-arms the persisted one-shot schedule after reboot or package replacement. */
+  fun restoreSchedule() {
+    val saved = scheduleAt
+    if (saved <= 0L) return
+    armSchedule(if (saved <= System.currentTimeMillis()) System.currentTimeMillis() + 1000L else saved)
+  }
+
+  private fun armSchedule(triggerAt: Long) {
+    val am = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    val pi = schedulePi()
+    try {
+      if (Build.VERSION.SDK_INT >= 31 && am.canScheduleExactAlarms()) {
+        val show = PendingIntent.getActivity(app, 7, Intent(app, DownloadActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pi)
+      } else if (Build.VERSION.SDK_INT >= 19) {
+        // A 10-minute inexact window avoids crashing when Android exact-alarm access is unavailable.
+        am.setWindow(AlarmManager.RTC_WAKEUP, triggerAt, 10L * 60L * 1000L, pi)
+      } else {
+        @Suppress("DEPRECATION") am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+      }
+    } catch (_: SecurityException) {
+      if (Build.VERSION.SDK_INT >= 19) am.setWindow(AlarmManager.RTC_WAKEUP, triggerAt, 10L * 60L * 1000L, pi)
+      else @Suppress("DEPRECATION") am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+    }
+  }
+
   fun cancelSchedule() { (app.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(schedulePi()); scheduleAt = 0 }
   private fun schedulePi() = PendingIntent.getBroadcast(app, 8, Intent(app, DlScheduleReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
